@@ -1,0 +1,36 @@
+name: Render video
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        description: Folder name under projects/
+        required: true
+      quality:
+        type: choice
+        options: [draft, delivery]
+        default: delivery
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: npm ci
+      # Narration is committed with the project, so no voice model is needed here.
+      - run: npm run studio -- render "$PROJECT" "$QUALITY"
+        env:
+          PROJECT: ${{ inputs.project }}
+          QUALITY: ${{ inputs.quality }}
+          RENDER_WORKERS: "4"
+          HYPERFRAMES_NO_TELEMETRY: "1"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.project }}
+          path: projects/${{ inputs.project }}/renders/*.mp4

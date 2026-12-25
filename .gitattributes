@@ -1,0 +1,3 @@
+# Windows needs CRLF in batch files; everything else is stored with LF
+* text=auto eol=lf
+*.bat text eol=crlf

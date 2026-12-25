@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "studio", "runtimeExecutable": "tools/node/node.exe", "runtimeArgs": ["--env-file-if-exists=.env", "src/web.mjs", "--no-open"], "port": 4321 }
+  ]
+}

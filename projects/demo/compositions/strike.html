@@ -1,0 +1,35 @@
+<template>
+  <style>
+    #root { position: absolute; inset: 0; background: #14213d; overflow: hidden; }
+    #strike-art { position: absolute; inset: 0; width: 100%; height: 100%; }
+    #strike-art text { font: 700 54px Outfit, sans-serif; text-anchor: middle; }
+  </style>
+  <div id="root" data-composition-id="strike" data-width="1920" data-height="1080">
+    <svg id="strike-art" viewBox="0 0 1920 1080">
+      <rect id="strike-flash" width="1920" height="1080" fill="#fff8e7" opacity="0" />
+      <path d="M0 850 Q480 800 960 840 T1920 830 V1080 H0Z" fill="#0b1428" />
+      <g id="strike-tree" fill="#0b1428"><rect x="1236" y="740" width="22" height="110" /><circle cx="1247" cy="710" r="62" /></g>
+      <path id="strike-bolt" d="M985 430 L900 560 L985 575 L880 700 L950 712 L860 842" fill="none"
+        stroke="#fca311" stroke-width="20" stroke-linejoin="round" stroke-linecap="round" pathLength="100" />
+      <g id="strike-cloud">
+        <path d="M560 430a110 110 0 0 1 20-218 170 170 0 0 1 318-62 150 150 0 0 1 254 34 125 125 0 0 1 188 246z" fill="#5c6f91" />
+        <path d="M560 430a110 110 0 0 1-92-60q440 40 936-10a125 125 0 0 1-64 70z" fill="#46587a" />
+        <g id="strike-plus" fill="#fff8e7"><text x="760" y="230">+</text><text x="880" y="185">+</text><text x="1010" y="215">+</text><text x="1140" y="250">+</text></g>
+        <g id="strike-minus" fill="#fca311"><text x="700" y="415">−</text><text x="840" y="420">−</text><text x="980" y="418">−</text><text x="1120" y="414">−</text><text x="1240" y="405">−</text></g>
+      </g>
+      <g id="strike-ice" fill="#fff8e7"><circle cx="720" cy="400" r="9" /><circle cx="820" cy="400" r="7" /><circle cx="930" cy="400" r="9" /><circle cx="1050" cy="400" r="7" /><circle cx="1160" cy="400" r="9" /></g>
+    </svg>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#strike-cloud", { x: -60 }, { x: 0, duration: 1.2, ease: "power2.out" }, 0);
+    tl.fromTo("#strike-ice circle", { y: 0, opacity: 1 }, { y: -190, opacity: 0, duration: 1.1, stagger: 0.18, ease: "power1.in" }, 0.2);
+    tl.fromTo("#strike-plus text", { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 0.4, stagger: 0.12 }, 1);
+    tl.fromTo("#strike-minus text", { opacity: 0, y: -40 }, { opacity: 1, y: 0, duration: 0.4, stagger: 0.12 }, 1.1);
+    tl.fromTo("#strike-bolt", { strokeDasharray: "100 120", strokeDashoffset: 110 }, { strokeDashoffset: 0, duration: 0.25, ease: "power4.in" }, 2.6);
+    tl.fromTo("#strike-flash", { opacity: 0 }, { opacity: 0.75, duration: 0.06 }, 2.84);
+    tl.fromTo("#strike-flash", { opacity: 0.75 }, { opacity: 0, duration: 0.5, immediateRender: false }, 2.92);
+    tl.fromTo("#strike-tree", { rotation: 0, svgOrigin: "1247 850" }, { rotation: 5, duration: 0.18, yoyo: true, repeat: 3, ease: "sine.inOut" }, 2.86);
+    window.__timelines["strike"] = tl;
+  </script>
+</template>

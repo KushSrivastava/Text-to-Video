@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "video-studio": {
+      "command": "cmd",
+      "args": ["/c", ".\\studio.bat", "mcp"]
+    }
+  }
+}

@@ -1,0 +1,289 @@
+{
+  "title": "The moon is following me",
+  "format": "16:9",
+  "fps": 24,
+  "voice": "af_heart",
+  "lang": "en-us",
+  "captions": true,
+  "captionStyle": "highlight",
+  "music": "auto:calm",
+  "theme": "classic",
+  "scenes": [
+    {
+      "id": "open",
+      "narration": "",
+      "seconds": 2.6,
+      "type": "title",
+      "heading": "The moon is following me",
+      "sub": "",
+      "art": [
+        "moon",
+        "house"
+      ]
+    },
+    {
+      "id": "s1",
+      "narration": "One night, a girl walked home with her grandpa.",
+      "type": "story",
+      "place": "meadow",
+      "time": "night",
+      "heading": "",
+      "actors": [
+        {
+          "who": "grandpa",
+          "at": 31,
+          "do": "walk",
+          "face": "right",
+          "size": 1,
+          "lift": 0
+        },
+        {
+          "who": "girl",
+          "at": 69,
+          "do": "walk",
+          "face": "left",
+          "size": 1,
+          "lift": 0
+        }
+      ],
+      "props": [
+        {
+          "what": "house",
+          "at": 50,
+          "up": 0,
+          "size": 1.4,
+          "do": "still",
+          "after": 0.4
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "narration": "Grandpa, the moon is following us!",
+      "voice": "af_sky",
+      "type": "story",
+      "place": "meadow",
+      "time": "night",
+      "heading": "",
+      "actors": [
+        {
+          "who": "girl",
+          "at": 31,
+          "do": "talk",
+          "face": "right",
+          "size": 1,
+          "lift": 0
+        },
+        {
+          "who": "grandpa",
+          "at": 69,
+          "do": "idle",
+          "face": "left",
+          "size": 1,
+          "lift": 0
+        }
+      ],
+      "props": [
+        {
+          "what": "moon",
+          "at": 50,
+          "up": 44,
+          "size": 0.95,
+          "do": "float",
+          "after": 0.4
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "narration": "Is it? Let us stop and see what it does.",
+      "voice": "bm_george",
+      "type": "story",
+      "place": "meadow",
+      "time": "night",
+      "heading": "",
+      "actors": [
+        {
+          "who": "girl",
+          "at": 31,
+          "do": "idle",
+          "face": "right",
+          "size": 1,
+          "lift": 0
+        },
+        {
+          "who": "grandpa",
+          "at": 69,
+          "do": "talk",
+          "face": "left",
+          "size": 1,
+          "lift": 0
+        }
+      ],
+      "props": []
+    },
+    {
+      "id": "s4",
+      "narration": "It stopped too! How does it know?",
+      "voice": "af_sky",
+      "type": "story",
+      "place": "meadow",
+      "time": "night",
+      "heading": "",
+      "actors": [
+        {
+          "who": "girl",
+          "at": 31,
+          "do": "talk",
+          "face": "right",
+          "size": 1,
+          "lift": 0
+        },
+        {
+          "who": "grandpa",
+          "at": 69,
+          "do": "idle",
+          "face": "left",
+          "size": 1,
+          "lift": 0
+        }
+      ],
+      "props": []
+    },
+    {
+      "id": "s5",
+      "narration": "The moon is very far away.",
+      "voice": "bm_george",
+      "type": "story",
+      "place": "meadow",
+      "time": "night",
+      "heading": "",
+      "actors": [
+        {
+          "who": "girl",
+          "at": 31,
+          "do": "idle",
+          "face": "right",
+          "size": 1,
+          "lift": 0
+        },
+        {
+          "who": "grandpa",
+          "at": 69,
+          "do": "talk",
+          "face": "left",
+          "size": 1,
+          "lift": 0
+        }
+      ],
+      "props": [
+        {
+          "what": "moon",
+          "at": 50,
+          "up": 44,
+          "size": 0.95,
+          "do": "float",
+          "after": 0.4
+        }
+      ]
+    },
+    {
+      "id": "s6",
+      "narration": "When we walk, near things slide past, but the moon hardly seems to move.",
+      "voice": "bm_george",
+      "type": "story",
+      "place": "meadow",
+      "time": "night",
+      "heading": "",
+      "actors": [
+        {
+          "who": "girl",
+          "at": 31,
+          "do": "idle",
+          "face": "right",
+          "size": 1,
+          "lift": 0
+        },
+        {
+          "who": "grandpa",
+          "at": 69,
+          "do": "talk",
+          "face": "left",
+          "size": 1,
+          "lift": 0
+        }
+      ],
+      "props": [
+        {
+          "what": "moon",
+          "at": 50,
+          "up": 44,
+          "size": 0.95,
+          "do": "float",
+          "after": 0.4
+        }
+      ]
+    },
+    {
+      "id": "s7",
+      "narration": "So it only looks like it is following me.",
+      "voice": "af_sky",
+      "type": "story",
+      "place": "meadow",
+      "time": "night",
+      "heading": "",
+      "actors": [
+        {
+          "who": "girl",
+          "at": 31,
+          "do": "talk",
+          "face": "right",
+          "size": 1,
+          "lift": 0
+        },
+        {
+          "who": "grandpa",
+          "at": 69,
+          "do": "idle",
+          "face": "left",
+          "size": 1,
+          "lift": 0
+        }
+      ],
+      "props": []
+    },
+    {
+      "id": "s8",
+      "narration": "That is right. And it looks that way to everyone on the road.",
+      "voice": "bm_george",
+      "type": "story",
+      "place": "meadow",
+      "time": "night",
+      "heading": "",
+      "actors": [
+        {
+          "who": "girl",
+          "at": 31,
+          "do": "idle",
+          "face": "right",
+          "size": 1,
+          "lift": 0
+        },
+        {
+          "who": "grandpa",
+          "at": 69,
+          "do": "talk",
+          "face": "left",
+          "size": 1,
+          "lift": 0
+        }
+      ],
+      "props": []
+    }
+  ],
+  "palette": {
+    "bg": "#14213d",
+    "ink": "#fff8e7",
+    "accent": "#fca311"
+  }
+}

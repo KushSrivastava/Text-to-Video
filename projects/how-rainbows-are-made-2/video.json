@@ -1,0 +1,218 @@
+{
+  "title": "How rainbows are made",
+  "format": "16:9",
+  "fps": 24,
+  "voice": "af_heart",
+  "lang": "en-us",
+  "captions": true,
+  "captionStyle": "highlight",
+  "music": "auto:curious",
+  "theme": "classic",
+  "scenes": [
+    {
+      "id": "open",
+      "narration": "",
+      "seconds": 2.6,
+      "type": "title",
+      "heading": "How rainbows are made",
+      "sub": "",
+      "art": [
+        "sun",
+        "rain"
+      ]
+    },
+    {
+      "id": "s1",
+      "narration": "A girl looks out after the rain and wonders how a rainbow appears.",
+      "type": "image",
+      "image": "rainbow-1.png",
+      "heading": "",
+      "move": "depth"
+    },
+    {
+      "id": "s2",
+      "type": "image",
+      "image": "s2-14f6ad8b1cfa.png",
+      "move": "depth",
+      "heading": "",
+      "narration": "The secret is hiding inside sunlight."
+    },
+    {
+      "id": "s3",
+      "narration": "Sunlight looks white, but it is really many colours mixed together.",
+      "type": "story",
+      "place": "meadow",
+      "time": "day",
+      "heading": "",
+      "actors": [
+        {
+          "who": "girl",
+          "at": 28,
+          "do": "think",
+          "face": "right",
+          "size": 1,
+          "lift": 0
+        }
+      ],
+      "props": [
+        {
+          "what": "sun",
+          "at": 67,
+          "up": 20,
+          "size": 1.5,
+          "do": "spin",
+          "after": 0.4
+        }
+      ]
+    },
+    {
+      "id": "s4",
+      "narration": "When sunlight enters a drop of water, it slows down and bends.",
+      "type": "story",
+      "place": "meadow",
+      "time": "day",
+      "heading": "",
+      "actors": [
+        {
+          "who": "girl",
+          "at": 72,
+          "do": "talk",
+          "face": "left",
+          "size": 1,
+          "lift": 0
+        }
+      ],
+      "props": [
+        {
+          "what": "sun",
+          "at": 20,
+          "up": 20,
+          "size": 1.5,
+          "do": "spin",
+          "after": 0.4
+        },
+        {
+          "what": "water",
+          "at": 46,
+          "up": 28,
+          "size": 1.5,
+          "do": "float",
+          "after": 1.3
+        }
+      ]
+    },
+    {
+      "id": "s5",
+      "narration": "Each colour bends by a slightly different amount, so the colours spread apart.",
+      "type": "story",
+      "place": "meadow",
+      "time": "day",
+      "heading": "",
+      "actors": [
+        {
+          "who": "girl",
+          "at": 28,
+          "do": "talk",
+          "face": "right",
+          "size": 1,
+          "lift": 0
+        }
+      ],
+      "props": []
+    },
+    {
+      "id": "s6",
+      "narration": "The light bounces off the back of the drop and comes out again.",
+      "type": "story",
+      "place": "meadow",
+      "time": "day",
+      "heading": "",
+      "actors": [
+        {
+          "who": "girl",
+          "at": 72,
+          "do": "point",
+          "face": "left",
+          "size": 1,
+          "lift": 0
+        }
+      ],
+      "props": [
+        {
+          "what": "water",
+          "at": 33,
+          "up": 20,
+          "size": 1.5,
+          "do": "float",
+          "after": 0.4
+        }
+      ]
+    },
+    {
+      "id": "s7",
+      "narration": "You see red light at an angle of about 42 degrees.",
+      "type": "stat",
+      "value": 42,
+      "prefix": "",
+      "suffix": "°",
+      "label": "You see red light at an angle of about 42 degrees.",
+      "art": []
+    },
+    {
+      "id": "s8",
+      "narration": "Millions of drops do this at the same time, and together they paint a rainbow across the sky.",
+      "type": "story",
+      "place": "meadow",
+      "time": "day",
+      "heading": "",
+      "actors": [
+        {
+          "who": "girl",
+          "at": 72,
+          "do": "talk",
+          "face": "left",
+          "size": 1,
+          "lift": 0
+        }
+      ],
+      "props": [
+        {
+          "what": "rain",
+          "at": 20,
+          "up": 20,
+          "size": 1.5,
+          "do": "float",
+          "after": 0.4
+        },
+        {
+          "what": "water",
+          "at": 46,
+          "up": 28,
+          "size": 1.5,
+          "do": "float",
+          "after": 1.3
+        }
+      ]
+    },
+    {
+      "id": "s9",
+      "narration": "To find one yourself: Wait for sun and rain together. Stand with the sun behind you. Look towards the rain.",
+      "type": "bullets",
+      "heading": "To find one yourself",
+      "items": [
+        "Wait for sun and rain together",
+        "Stand with the sun behind you",
+        "Look towards the rain"
+      ],
+      "art": [
+        "sun",
+        "rain"
+      ]
+    }
+  ],
+  "palette": {
+    "bg": "#14213d",
+    "ink": "#fff8e7",
+    "accent": "#fca311"
+  }
+}

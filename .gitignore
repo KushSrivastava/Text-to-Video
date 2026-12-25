@@ -1,0 +1,11 @@
+node_modules/
+.venv/
+models/
+tools/
+.env
+.hyperframes/
+renders/
+narration-jobs.json
+projects/*/index.html
+projects/*/assets/gsap.min.js
+projects/*/subtitles.json

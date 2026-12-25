@@ -1,0 +1,52 @@
+{
+  "title": "How lightning works",
+  "format": "16:9",
+  "fps": 24,
+  "voice": "af_heart",
+  "lang": "en-us",
+  "captions": true,
+  "scenes": [
+    {
+      "id": "open",
+      "type": "title",
+      "heading": "How lightning works",
+      "sub": "Ice, wind and a very large spark",
+      "narration": "A cloud is made of water and air. So how does it make lightning?"
+    },
+    {
+      "id": "charge",
+      "type": "steps",
+      "heading": "The cloud becomes a battery",
+      "items": [
+        "Wind lifts ice crystals",
+        "Crystals hit soft hail",
+        "Charge splits top and bottom"
+      ],
+      "narration": "Rising wind throws ice crystals against soft hail. Each hit moves a little charge, until the top and bottom of the cloud are opposites."
+    },
+    {
+      "id": "strike",
+      "type": "drawn",
+      "narration": "When that difference grows too large for the air to hold back, the charge jumps."
+    },
+    {
+      "id": "heat",
+      "type": "stat",
+      "value": 30000,
+      "suffix": " °C",
+      "label": "Air inside a lightning channel",
+      "narration": "That jump heats the air around it to about thirty thousand degrees."
+    },
+    {
+      "id": "safety",
+      "type": "bullets",
+      "heading": "If you hear thunder",
+      "items": [
+        "Go indoors or into a car",
+        "Stay away from tall trees",
+        "Wait 30 minutes after the last thunder"
+      ],
+      "narration": "If you hear thunder, go indoors, stay away from tall trees, and wait thirty minutes after the last rumble."
+    }
+  ]
+}

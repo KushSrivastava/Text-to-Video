@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Animated video studio</title>
+<style>
+:root{--bg:#f4f6fa;--card:#fff;--ink:#1b2437;--soft:#59647a;--line:#d5dbe6;--main:#1f5fbf;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root{--bg:#111827;--card:#1b2436;--ink:#eef2f9;--soft:#a9b4c9;--line:#35415a;--main:#7eb0ff;--bad:#ff9d94}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,"Nirmala UI",sans-serif}
+main{max-width:1080px;margin:auto;padding:28px 18px 60px;display:grid;gap:22px;grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
+header{grid-column:1/-1}h1{font-size:28px;margin:0}h2{font-size:18px;margin:0 0 12px}p{margin:4px 0;color:var(--soft)}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px;align-self:start}
+label{display:block;font-weight:600;margin:14px 0 5px}label:first-of-type{margin-top:0}
+textarea,select,input[type=text]{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 11px}
+textarea{min-height:230px;resize:vertical}.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}.grid label{margin-top:14px}
+#drop{border:2px dashed var(--line);border-radius:8px;padding:16px;text-align:center;cursor:pointer;color:var(--soft)}#drop.over{border-color:var(--main)}
+#thumbs{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}#thumbs button{padding:0;border:0;background:none;cursor:pointer}#thumbs img{width:76px;height:56px;object-fit:cover;border-radius:6px;display:block}
+.check{display:flex;gap:8px;align-items:center;font-weight:400}.actions{display:flex;gap:10px;margin-top:18px}
+.actions button{font:600 16px "Segoe UI",system-ui,sans-serif;border-radius:8px;padding:11px 20px;border:1px solid var(--main);background:none;color:var(--main);cursor:pointer}
+.actions .go{background:var(--main);color:var(--card)}button:disabled{opacity:.5;cursor:default}:focus-visible{outline:3px solid var(--main);outline-offset:2px}
+video{width:100%;max-height:420px;border-radius:8px;background:#000;display:block}.bad{color:var(--bad);white-space:pre-wrap;overflow-wrap:anywhere}
+ol,ul{margin:0;padding-left:22px}li{margin:6px 0;overflow-wrap:anywhere}#films{list-style:none;padding:0}#films a{color:var(--main)}small{color:var(--soft)}
+.row{display:flex;gap:10px}.row select{flex:1}.row button,#now button,.link{font:inherit;color:var(--main);background:none;border:1px solid var(--line);border-radius:8px;padding:8px 12px;cursor:pointer}
+.link{border:0;padding:0;text-decoration:underline}progress{width:100%;height:14px;accent-color:var(--main)}#films li{margin:12px 0}
+@media(max-width:800px){main{grid-template-columns:minmax(0,1fr)}}
+</style></head><body><main>
+<header><h1>Animated video studio</h1><p>Everything is made on this computer. It is free, and nothing is uploaded.</p></header>
+<section><form id="form">
+<label for="channel">Channel</label><div class="row"><select id="channel"><option value="">No channel</option></select><button type="button" id="keep">Save settings as a channel</button></div>
+<label for="example">Start from an example</label><select id="example"><option value="">Choose an example</option></select>
+<label for="text">Your text</label><textarea id="text" required placeholder="Paste the words you want spoken, in English or Hindi. A short first line becomes the title."></textarea><p><small>For a conversation, start each line with who speaks, such as Girl: or Grandpa:</small></p>
+<label for="files">Your pictures (optional)</label><div id="drop" tabindex="0" role="button">Drop pictures here or click to choose</div><input id="files" type="file" accept=".png,.jpg,.jpeg,.webp" multiple hidden>
+<div id="thumbs"></div><p><small>To place a picture, name the file after a word in that scene, such as sunlight.jpg.</small></p>
+<div class="grid">
+<div><label for="format">Shape</label><select id="format"><option value="16:9">Wide (YouTube)</option><option value="9:16">Tall (Shorts, Reels)</option><option value="1:1">Square</option></select></div>
+<div><label for="voice">Voice</label><select id="voice"><option value="">Choose for me</option><option value="af_heart">Heart, American woman</option><option value="af_bella">Bella, American woman</option><option value="am_michael">Michael, American man</option><option value="am_puck">Puck, American man</option><option value="bf_emma">Emma, British woman</option><option value="bm_george">George, British man</option><option value="hf_alpha">Alpha, Hindi woman</option><option value="hm_omega">Omega, Hindi man</option></select></div>
+<div><label for="presenter">Main character</label><select id="presenter"><option value="">Choose for me</option></select></div>
+<div><label for="theme">Card colours</label><select id="theme"><option value="classic">Navy and orange</option><option value="ocean">Ocean</option><option value="berry">Berry</option><option value="forest">Forest</option><option value="paper">Paper</option></select></div>
+<div><label for="music">Music</label><select id="music"><option value="auto:calm">Calm</option><option value="auto:happy">Happy</option><option value="auto:curious">Curious</option><option value="none">None</option></select></div>
+<div><label for="pictures">Pictures painted by AI</label><select id="pictures"><option value="0">None (fastest)</option><option>1</option><option>2</option><option>3</option><option>4</option></select></div>
+<div><label for="style">Painted picture style</label><select id="style"></select></div>
+<div><label for="captions">Captions</label><select id="captions"><option value="highlight">Highlight each word</option><option value="plain">Plain</option><option value="none">None</option></select></div>
+<div><label for="quality">Quality</label><select id="quality"><option value="delivery">Final</option><option value="draft">Draft (faster)</option></select></div>
+</div>
+<div class="actions"><button class="go" id="go">Make video</button><button type="button" id="plan">Show scenes first</button></div>
+</form></section>
+<div style="display:grid;gap:22px;align-content:start">
+<section id="now" aria-live="polite" hidden></section>
+<section id="scenes" hidden></section>
+<section><h2>Your videos</h2><ul id="films"></ul></section>
+</div></main>
+<script>
+const $ = (id) => document.getElementById(id), el = (tag, text, props = {}) => Object.assign(document.createElement(tag), { textContent: text ?? "" }, props);
+let images = [], shown = "", waiting, saved = {}, examples = [];
+const FIELDS = ["text", "format", "voice", "theme", "music", "pictures", "quality", "captions", "style", "presenter"];
+const NAMES = { cartoon3d: "3D cartoon", papercut: "Paper cut", grandma: "Grandmother", grandpa: "Grandfather" };
+const label = (s) => NAMES[s] ?? s[0].toUpperCase() + s.slice(1);
+function fill(id, values) { const box = $(id); for (const v of values) if (![...box.options].some((o) => o.value === v)) box.append(el("option", ["channel", "example"].includes(id) ? v : label(v), { value: v })); }
+function apply(o) { for (const k of FIELDS) if (o[k] !== undefined) $(k).value = String(o[k]); }
+const clock = (s) => `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
+const values = () => Object.fromEntries(FIELDS.map((k) => [k, $(k).value]));
+async function call(url, data) {
+  const r = await fetch(url, data && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+  const j = await r.json(); if (!r.ok) throw new Error(j.error); return j;
+}
+function fail(message) { $("now").hidden = false; $("now").replaceChildren(el("h2", "Something needs attention"), el("p", message, { className: "bad" })); }
+function drawThumbs() {
+  $("thumbs").replaceChildren(...images.map((f, i) => { const b = el("button", "", { type: "button", title: `Remove ${f.name}`, onclick: () => { images.splice(i, 1); drawThumbs(); } }); b.append(Object.assign(new Image(), { src: `data:image/*;base64,${f.data}`, alt: `Remove ${f.name}` })); return b; }));
+}
+async function add(files) {
+  for (const f of files) { if (!/\.(png|jpe?g|webp)$/i.test(f.name)) { fail(`${f.name} is not a PNG, JPG or WebP picture.`); continue; }
+    const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(",")[1] ?? ""); r.onerror = no; r.readAsDataURL(f); }); images.push({ name: f.name, data }); }
+  $("files").value = ""; drawThumbs();
+}
+$("drop").onclick = () => $("files").click();
+$("drop").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("files").click(); } };
+$("files").onchange = (e) => add([...e.target.files]);
+for (const t of ["dragover", "dragleave", "drop"]) $("drop").addEventListener(t, (e) => { e.preventDefault(); $("drop").classList.toggle("over", t === "dragover"); if (t === "drop") add([...e.dataTransfer.files]); });
+$("channel").onchange = () => { const c = saved[$("channel").value]; if (c) apply({ voice: "", presenter: "", ...c, captions: c.captions === false ? "none" : c.captionStyle }); };
+$("example").onchange = () => { const e = examples.find((e) => e.name === $("example").value); if (e) apply({ text: e.text, format: e.format, voice: "" }); };
+$("keep").onclick = async () => {
+  const name = prompt("Name of the channel", $("channel").value); if (!name) return;
+  try { const { saved: kept } = await call("/api/channel", { ...values(), name }); await refresh(); $("channel").value = kept; } catch (e) { fail(e.message); }
+};
+async function reopen(name) {
+  try { const o = await call(`/open/${name}`); apply({ voice: "", presenter: "", ...o }); images = o.images; drawThumbs(); $("text").focus(); scrollTo({ top: 0 }); } catch (e) { fail(e.message); }
+}
+const about = (s) => s.type === "story" ? `${s.actors.map((a) => `${a.who} (${a.do})`).join(" and ")}, ${s.place}${s.props.length ? `, with ${s.props.map((p) => p.what).join(" and ")}` : ""}` : s.type === "title" ? "Title card" : s.type === "stat" ? "Big number" : s.type === "image" ? "Your picture" : "List card";
+$("plan").onclick = async () => {
+  try { const p = await call("/api/plan", values()); $("scenes").hidden = false;
+    const list = el("ol"); list.append(...p.scenes.map((s) => { const li = el("li", s.narration || s.heading); li.append(el("br"), el("small", about(s))); return li; }));
+    $("scenes").replaceChildren(el("h2", `Scenes: ${p.title}`), list, el("p", images.length ? "Your pictures will replace the matching scenes." : "")); } catch (e) { fail(e.message); }
+};
+$("form").onsubmit = async (e) => { e.preventDefault(); $("go").disabled = true; try { await call("/api/make", { ...values(), images }); shown = ""; await refresh(); $("now").scrollIntoView({ block: "center" }); } catch (e) { $("go").disabled = false; fail(e.message); } };
+async function refresh() {
+  clearTimeout(waiting);
+  try {
+    const { job, films, painter, channels, people, styles, examples: scripts } = await call("/api/state"), busy = job.status === "running", now = $("now");
+    examples = scripts; fill("example", examples.map((e) => e.name)); saved = channels; fill("channel", Object.keys(channels)); fill("presenter", people); fill("style", styles);
+    $("go").disabled = busy; $("pictures").disabled = !painter;
+    if (busy) { now.hidden = false; now.replaceChildren(el("h2", `Making: ${job.title}`), el("p", job.stage), el("progress", "", job.percent === undefined ? {} : { max: 100, value: job.percent }), el("p", `${job.percent === undefined ? "" : `${job.percent}%, `}${clock((Date.now() - job.startedAt) / 1000)} so far`), el("button", "Stop", { type: "button", disabled: !!job.stopped, onclick: () => call("/api/stop", {}).then(refresh) })); }
+    else if (job.status !== "idle" && shown !== `${job.project}${job.status}`) {
+      shown = `${job.project}${job.status}`; now.hidden = false;
+      if (job.status === "done") now.replaceChildren(el("h2", job.title), el("video", "", { src: job.url, controls: true }), el("p", `Made in ${clock(job.took)}`)); else if (job.stopped) now.replaceChildren(el("h2", "Stopped"), el("p", "No video was made.")); else fail(job.error);
+    }
+    $("films").replaceChildren(...(films.length ? films.map((f) => { const li = el("li"); li.append(el("a", f.title, { href: f.url, target: "_blank" }), " ", el("a", "Download", { href: f.url, download: `${f.name}.mp4` }));
+      if (f.subtitles) li.append(" ", el("a", "Subtitles", { href: `/subtitles/${f.name}` }));
+      if (f.thumbnail) li.append(" ", el("a", "Thumbnail", { href: `/thumbnail/${f.name}` }));
+      if (f.editable) li.append(" ", el("button", "Edit again", { type: "button", className: "link", onclick: () => reopen(f.name) }));
+      li.append(el("br"), el("small", `${new Date(f.made).toLocaleString()}, ${f.megabytes} MB`)); return li; }) : [el("li", "Finished videos appear here.")]));
+    waiting = setTimeout(refresh, busy ? 1500 : 6000);
+  } catch { fail("The studio window was closed. Open Start studio.bat again."); waiting = setTimeout(refresh, 5000); }
+}
+refresh();
+</script></body></html>

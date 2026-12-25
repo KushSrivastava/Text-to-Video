@@ -1,4 +1,8 @@
-# Animated video studio
+# Text-to-Video
+
+this repository contains the full 2d video generation project from text
+
+## Animated video studio
 
 Text and pictures in, animated MP4 out. Everything runs on your own computer: no account, no key, no card, no limit.
 

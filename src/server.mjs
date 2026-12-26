@@ -4,6 +4,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { ACTIONS, ANIMALS, castNames, PEOPLE, PLACES, PROP_MOVES, PROPS, savedCast, TIMES } from "./library.mjs";
+import { isIdea } from "./idea.mjs";
 import { addFile, channels, planFilm, saveChannel, STYLES } from "./make.mjs";
 import { createImage } from "./media.mjs";
 import { projectDir, ROOT } from "./paths.mjs";
@@ -34,7 +35,10 @@ tool("plan_from_text", "Draft a complete scene plan from finished narration text
   { project, text: z.string().describe("The narration, word for word. A short first line becomes the title"), images: z.array(z.string()).default([]).describe("Absolute paths of the user's pictures"),
     format: z.enum(["16:9", "9:16", "1:1"]).optional(), theme: z.enum(Object.keys(THEMES)).optional(),
     channel: z.string().optional().describe("A saved channel whose settings to use"), presenter: z.string().optional().describe("Character who leads the film") },
-  ({ project, ...options }) => planFilm(project, options));
+  ({ project, ...options }) => {
+    if (isIdea(options.text)) throw new Error("This text asks for a video. It is not narration, so do not read it aloud. Write 4 to 8 shots yourself, paint them with one create_images call, and use image scenes with move depth, effects (ride, lead, rain, slide and others), cuts swift, look true and music auto:epic or another mood. Add narration only if it helps the story. Then call save_video_plan.");
+    return planFilm(project, options);
+  });
 
 tool("save_channel", "Save the settings of a series, so later films look and sound the same.",
   { name: z.string(), format: z.enum(["16:9", "9:16", "1:1"]).optional(), voice: z.string().optional(), lang: z.string().optional(), theme: z.enum(Object.keys(THEMES)).optional(),
@@ -65,6 +69,30 @@ tool("create_image", "Generate a still on this computer, free and without a key.
     format: z.enum(["16:9", "9:16", "1:1"]).default("16:9"), provider: z.enum(["local", "cloudflare", "nvidia"]).optional() },
   ({ project, ...rest }) => createImage(projectDir(project), rest));
 
+// Painting several shots takes minutes, so it runs as a job and the agent never sits on one long call.
+const painting = new Map();
+const paintStatus = (project) => {
+  const p = painting.get(project);
+  if (!p) return { status: "none" };
+  const each = p.done.length ? (Date.now() - p.startedAt) / 1000 / p.done.length : 50;
+  return { status: p.status, painted: p.done, ...(p.error ? { error: p.error } : {}), ...(p.status === "running" ? { secondsLeft: Math.round((p.total - p.done.length) * each) } : {}) };
+};
+tool("create_images", "Paint every shot of a film in one go, in the background. Returns at once; then call images_status. Better than several create_image calls.",
+  { project, format: z.enum(["16:9", "9:16", "1:1"]).default("16:9"), style: z.enum(Object.keys(STYLES)).optional().describe("Added to every prompt, so the pictures match"),
+    shots: z.array(z.object({ name: z.string().regex(/^[a-z][a-z0-9-]*$/), prompt: z.string().min(10), seed: z.number().int().min(1).optional() })).min(1).max(12) },
+  ({ project, format, style, shots }) => {
+    if (painting.get(project)?.status === "running") throw new Error("Pictures for this project are already being painted. Call images_status.");
+    const dir = projectDir(project), p = { status: "running", total: shots.length, done: [], startedAt: Date.now() };
+    painting.set(project, p);
+    (async () => {
+      for (const [i, s] of shots.entries()) p.done.push({ name: s.name, file: (await createImage(dir, { name: s.name, prompt: style ? `${s.prompt}, ${STYLES[style]}` : s.prompt, seed: s.seed ?? 7 + i, format })).file });
+      p.status = "done";
+    })().catch((e) => { p.status = "failed"; p.error = e.message; });
+    return paintStatus(project);
+  });
+
+tool("images_status", "How far create_images is, with the file name of each finished picture. Ask about every 40 seconds.", { project }, ({ project }) => paintStatus(project));
+
 tool("build_video", "Narrate new lines, compile the scenes, run the checks and take one still per scene. Look at the stills before rendering.",
   { project }, async ({ project }) => {
     const built = await build(project);
@@ -78,7 +106,7 @@ tool("start_render", "Start rendering to MP4 and return at once. Use draft for r
     return renderStatus(project);
   });
 
-tool("render_status", "Progress of the latest render, and the file path once it is done.", { project }, ({ project }) => renderStatus(project));
+tool("render_status", "Progress of the latest render, and the file path once it is done. notes lists anything odd in the finished film, such as a black or silent part: look at those moments and fix them.", { project }, ({ project }) => renderStatus(project));
 
 tool("cancel_render", "Stop the render that is running.", { project }, ({ project }) => ({ stopped: cancelRender(project) }));
 

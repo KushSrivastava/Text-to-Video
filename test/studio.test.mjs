@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { readFileSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { spawn } from "node:child_process";
 import { compile } from "../src/compile.mjs";
 import { direct, pictureScenes } from "../src/director.mjs";
+import { imagine, isIdea } from "../src/idea.mjs";
 import { castNames, PLACES, PROPS } from "../src/library.mjs";
 import { asset, projectDir, ROOT } from "../src/paths.mjs";
 import { videoSchema } from "../src/schema.mjs";
@@ -26,6 +27,22 @@ test("scenes run back to back and narration sets their length", () => {
 test("text from the plan cannot inject markup", () => {
   compile(dir, plan([{ id: "a", type: "title", heading: "<script>x</script>" }]), {});
   assert.ok(!readFileSync(join(dir, "index.html"), "utf8").includes("<script>x"));
+});
+
+test("a drawn scene is used when its file exists", () => {
+  mkdirSync(join(dir, "compositions"), { recursive: true });
+  writeFileSync(join(dir, "compositions", "own.html"), "<template></template>");
+  compile(dir, plan([{ id: "own", type: "drawn" }]), {});
+  assert.ok(readFileSync(join(dir, "index.html"), "utf8").includes("compositions/own.html"));
+});
+
+test("scenes hand over in one direction, except at the two ends", () => {
+  const three = ["a", "b", "c"].map((id) => ({ id, type: "title", heading: id }));
+  compile(dir, plan(three), {});
+  const html = readFileSync(join(dir, "index.html"), "utf8");
+  assert.deepEqual([...html.matchAll(/(arrive|depart)\("#(\w)-in"/g)].map((m) => m[1] + m[2]), ["departa", "arriveb", "departb", "arrivec"]);
+  compile(dir, plan(three, { cuts: "none" }), {});
+  assert.ok(!/(arrive|depart)\("#/.test(readFileSync(join(dir, "index.html"), "utf8")));
 });
 
 test("bad plans and paths are refused", () => {
@@ -87,8 +104,34 @@ test("the agent's tool server starts and lists its tools", async () => {
     send({ method: "notifications/initialized" });
     send({ id: 2, method: "tools/list" });
   }).finally(() => p.kill());
-  for (const t of ["plan_from_text", "list_library", "save_video_plan", "build_video", "start_render", "render_status", "cancel_render"]) assert.ok(names.includes(t), t);
+  for (const t of ["plan_from_text", "list_library", "save_video_plan", "create_images", "images_status", "build_video", "start_render", "render_status", "cancel_render"]) assert.ok(names.includes(t), t);
 });
+
+test("a request is filmed as shots and never read aloud", () => {
+  const text = "Make a cinematic video of a boy riding a bike in the middle of forest but in the mountains and recording a vlog with his go pro camera and the weather condition is rainy and he also faces a landslide.";
+  assert.ok(isIdea(text));
+  const v = imagine({ text, style: "storybook" }), all = v.shots.map((s) => s.show).join("\n");
+  assert.equal(v.style, "cinematic"); // the words of the request win over the page's setting
+  for (const part of ["young man riding a motorcycle", "first person view", "boulders and mud", "forest", "mountains", "heavy rain"]) assert.ok(all.includes(part), part);
+  assert.ok(!/make a|video/i.test(all));
+  assert.ok(v.shots.every((s) => s.effects.includes("rain")));
+  const slide = v.shots.find((s) => s.show.includes("boulders and mud"));
+  assert.deepEqual(slide.effects, ["rain", "dust", "rocks", "slide"]);
+  assert.match(v.shots.at(-1).show, /standing in front of the rocks/); // the story ends after the event, not on it
+  assert.deepEqual(v.shots.filter((s) => s.overlay === "camera").map((s) => /first person/.test(s.show)), [true]);
+  assert.ok(v.shots.some((s) => s.effects.includes("lead")) && v.shots.some((s) => s.effects.includes("ride")));
+  assert.equal(v.mood, "epic");
+  assert.equal(imagine({ text: "Make a video of two puppies playing in a park" }).mood, "happy");
+  const short = imagine({ text: "bike ride in rainy weather with a river on the right side.\nmake it a 5 sec video" });
+  assert.equal(short.shots.length * short.seconds, 5);
+  assert.ok(short.shots[0].show.includes("river"));
+  assert.equal(imagine({ text: "Make a 5 second video of a cat", images: ["a.png"] }).seconds, 2.5);
+  assert.throws(() => imagine({ text: "Make a video about how vaccines work" }), /cannot write scripts/);
+  assert.throws(() => imagine({ text: "एक लड़के का वीडियो बनाओ" }), /English/);
+  for (const e of JSON.parse(readFileSync(join(ROOT, "examples", "scripts.json"), "utf8"))) assert.ok(!isIdea(e.text), e.name);
+  assert.ok(!isIdea("Make hay while the sun shines."));
+});
+
 test("dialogue gives each character a voice, and Shorts open on the action", () => {
   const v = direct({ format: "9:16", text: "Late home\nNarrator: It was a dark night outside.\nGirl: Grandpa, look at the moon!\nGrandpa: I see it, my dear.\nRemember: this is not a speaker." });
   assert.notEqual(v.scenes[0].type, "title");

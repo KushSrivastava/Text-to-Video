@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { compile, sceneSeconds } from "./compile.mjs";
-import { composeMusic, depthShots, narrate } from "./media.mjs";
+import { compile } from "./compile.mjs";
+import { composeMusic, composeSound, depthShots, narrate } from "./media.mjs";
 import { projectDir } from "./paths.mjs";
 import { hyperframes } from "./render.mjs";
 import { videoSchema } from "./schema.mjs";
@@ -13,8 +13,8 @@ export async function build(name) {
   const { voices, generated, reused } = await narrate(dir, parsed.data);
   const video = parsed.data;
   const depth = await depthShots(dir, video, voices);
-  const music = await composeMusic(dir, video, video.scenes.reduce((sum, s) => sum + sceneSeconds(s, voices[s.id]), 0));
-  return { ...compile(dir, video, voices, { depth, music }), narration: { generated, reused } };
+  const music = await composeMusic(dir, video, voices);
+  return { ...compile(dir, video, voices, { depth, ...music, sound: await composeSound(dir, video, voices) }), narration: { generated, reused } };
 }
 
 export async function check(name) {

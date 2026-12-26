@@ -30,7 +30,8 @@ export function startRender(name, quality) {
   // Two workers are about a fifth faster, when there is memory to spare for the second.
   const workers = Number(process.env.RENDER_WORKERS) || (freemem() > 2.5e9 ? 2 : 1);
   const child = spawn(process.execPath, [bin, "render", ".", "-o", outputFile(dir, quality), "-q", quality,
-    "-w", String(workers), ...(workers > 1 ? ["--no-low-memory-mode"] : [])], { cwd: dir, stdio: ["ignore", fd, fd] });
+    "-w", String(workers), ...(quality === "delivery" ? ["--crf", "20", "--max-bitrate", "16M"] : []), // sharp on YouTube, and small enough to send
+    ...(workers > 1 ? ["--no-low-memory-mode"] : [])], { cwd: dir, stdio: ["ignore", fd, fd] });
   closeSync(fd);
   save({ status: "running", quality, startedAt, pid: child.pid });
   running.set(name, child);
@@ -38,8 +39,8 @@ export function startRender(name, quality) {
     child.on("error", (e) => { running.delete(name); save({ status: "failed", quality, startedAt, error: e.message }); finish(1); });
     child.on("exit", async (code) => {
       running.delete(name);
-      if (code === 0) await extras(dir, quality).catch((e) => appendFileSync(log, `\nSound level, subtitles or thumbnail failed: ${e.message}\n`));
-      save({ status: code === 0 ? "done" : "failed", quality, startedAt, seconds: Math.round((Date.now() - startedAt) / 1000) });
+      const notes = code === 0 ? await extras(dir, quality).catch((e) => { appendFileSync(log, `\nSound level, subtitles or thumbnail failed: ${e.message}\n`); return ["The sound level, subtitles or thumbnail could not be finished."]; }) : undefined;
+      save({ status: code === 0 ? "done" : "failed", quality, startedAt, seconds: Math.round((Date.now() - startedAt) / 1000), ...(notes?.length ? { notes } : {}) });
       finish(code);
     });
   });
@@ -66,15 +67,28 @@ async function loudness(file) {
   renameSync(part, file);
 }
 
+// Looks over the finished file, so a broken film is noticed before anybody watches it.
+async function inspect(file, seconds) {
+  const { stderr } = await promisify(execFile)("ffmpeg", ["-hide_banner", "-i", file, "-vf", "scale=160:-2,blackdetect=d=0.4:pix_th=0.06,freezedetect=n=0.0005:d=3", "-af", "silencedetect=n=-55dB:d=3", "-f", "null", "-"], { maxBuffer: 5e7 });
+  const at = (s) => `${Number(s).toFixed(1)} s`, notes = [];
+  for (const [, from, to] of stderr.matchAll(/black_start:([\d.]+) black_end:([\d.]+)/g)) notes.push(`The picture is black from ${at(from)} to ${at(to)}.`);
+  for (const [, from] of stderr.matchAll(/freeze_start: ([\d.]+)/g)) notes.push(`Nothing moves for 3 seconds or more from ${at(from)}.`);
+  for (const [, from] of stderr.matchAll(/silence_start: ([\d.]+)/g)) notes.push(`There is no sound for 3 seconds or more from ${at(from)}.`);
+  const [, hh, mm, ss] = /Duration: (\d+):(\d+):([\d.]+)/.exec(stderr) ?? [], length = hh * 3600 + mm * 60 + Number(ss);
+  if (seconds && Math.abs(length - seconds) > 0.5) notes.push(`The film is ${at(length)} long and should be ${at(seconds)}.`);
+  return notes;
+}
+
 // A subtitle file and a thumbnail, ready to upload with the video.
 async function extras(dir, quality) {
   await loudness(outputFile(dir, quality));
   const file = join(dir, "subtitles.json");
   if (!existsSync(file)) return;
-  const { subtitles, cover } = JSON.parse(readFileSync(file, "utf8"));
+  const { subtitles, cover, seconds } = JSON.parse(readFileSync(file, "utf8"));
   const clock = (s) => new Date(Math.round(s * 1000)).toISOString().slice(11, 23).replace(".", ",");
   writeFileSync(join(dir, "renders", "subtitles.srt"), subtitles.map((c, i) => `${i + 1}\n${clock(c.start)} --> ${clock(c.end)}\n${c.text}\n`).join("\n"));
   await promisify(execFile)("ffmpeg", ["-y", "-v", "error", "-ss", String(cover), "-i", outputFile(dir, quality), "-frames:v", "1", "-q:v", "2", "-update", "1", join(dir, "renders", "thumbnail.jpg")]);
+  return inspect(outputFile(dir, quality), seconds);
 }
 
 // The renderer writes one progress record per step. The last one is the current state.

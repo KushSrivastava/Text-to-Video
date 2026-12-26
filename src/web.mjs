@@ -4,12 +4,11 @@ import { createReadStream, existsSync, mkdtempSync, readdirSync, readFileSync, r
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { direct } from "./director.mjs";
 import { PEOPLE, savedCast } from "./library.mjs";
-import { channels, makeFilm, newName, saveChannel, STYLES } from "./make.mjs";
+import { channels, isScene, makeFilm, newName, outline, saveChannel, STYLES } from "./make.mjs";
 import { asset, projectDir, ROOT } from "./paths.mjs";
 import { cancelRender, renderStatus } from "./render.mjs";
-import { THEMES } from "./schema.mjs";
+import { MOODS, THEMES } from "./schema.mjs";
 
 const PORT = Number(process.env.STUDIO_PORT || 4321), LIMIT = 80 * 1024 * 1024;
 const page = join(ROOT, "src", "web.html"), projects = join(ROOT, "projects");
@@ -20,8 +19,8 @@ const pick = (value, allowed, fallback) => (allowed.includes(value) ? value : fa
 function options(b) {
   const voice = pick(b.voice, VOICES, undefined);
   const lang = !voice ? undefined : voice.startsWith("h") ? "hi" : voice.startsWith("b") ? "en-gb" : "en-us";
-  return { text: String(b.text ?? "").slice(0, 60_000), title: String(b.title ?? "").slice(0, 120), format: pick(b.format, ["16:9", "9:16", "1:1"], "16:9"), voice, lang,
-    theme: pick(b.theme, Object.keys(THEMES), "classic"), music: pick(b.music, ["auto:calm", "auto:happy", "auto:curious", "none"], "auto:calm"),
+  return { mode: pick(b.mode, ["auto", "speak", "scene"], "auto"), text: String(b.text ?? "").slice(0, 60_000), title: String(b.title ?? "").slice(0, 120), format: pick(b.format, ["16:9", "9:16", "1:1"], "16:9"), voice, lang,
+    theme: pick(b.theme, Object.keys(THEMES), "classic"), music: pick(b.music, ["auto", ...Object.keys(MOODS).map((m) => `auto:${m}`), "none"], "auto"),
     captions: b.captions !== "none", captionStyle: b.captions === "plain" ? "plain" : "highlight", style: pick(b.style, Object.keys(STYLES), "storybook"),
     presenter: pick(b.presenter, [...Object.keys(PEOPLE), ...Object.keys(savedCast())], undefined), quality: pick(b.quality, ["draft", "delivery"], "delivery"), pictures: Math.min(6, Math.max(0, Number(b.pictures) || 0)) };
 }
@@ -44,7 +43,7 @@ function films() {
 }
 
 async function start(b) {
-  const o = options(b), first = direct(o); // checks the text before anything is written
+  const o = options(b), first = outline(o); // checks the text before anything is written
   const name = newName(first.title), temp = mkdtempSync(join(tmpdir(), "studio-"));
   const images = (Array.isArray(b.images) ? b.images : []).slice(0, 40).map((img, i) => {
     const file = join(temp, `${String(img.name ?? "picture").replace(/[^\p{L}\p{M}\p{N}. _-]/gu, "").replace(/\.\w+$/, "") || "picture"}-${i + 1}.${pick(String(img.name ?? "").split(".").at(-1).toLowerCase(), ["png", "jpg", "jpeg", "webp"], "png")}`);
@@ -52,8 +51,8 @@ async function start(b) {
     return file;
   });
   job = { status: "running", project: name, title: first.title, stage: "Starting", startedAt: Date.now() };
-  makeFilm(name, { ...o, images }, (stage) => { job = { ...job, stage, rendering: stage.startsWith("Rendering") }; }, () => job.stopped)
-    .then((r) => { job = { ...job, status: "done", seconds: r.seconds, took: Math.round((Date.now() - job.startedAt) / 1000), url: `/films/${name}?v=${Date.now()}` }; })
+  makeFilm(name, { ...o, images }, (stage, left) => { job = { ...job, stage, readyAt: left ? Date.now() + left * 1000 : undefined, rendering: stage.startsWith("Rendering") }; }, () => job.stopped)
+    .then((r) => { job = { ...job, status: "done", seconds: r.seconds, notes: r.notes, took: Math.round((Date.now() - job.startedAt) / 1000), url: `/films/${name}?v=${Date.now()}` }; })
     .catch((e) => { if (!job.stopped) console.error(e); job = { ...job, status: "failed", error: String(e.stderr || e.message).trim().slice(-600) }; })
     .finally(() => rmSync(temp, { recursive: true, force: true }));
   return job;
@@ -105,7 +104,7 @@ const server = createServer(async (req, res) => {
     if (extra) return sendExtra(res, extra[2], "thumbnail.jpg", "image/jpeg");
     if (req.method === "GET" && pathname.startsWith("/films/")) return sendFilm(req, res, pathname.slice(7));
     if (req.method === "POST" && req.headers["content-type"] === "application/json") {
-      if (pathname === "/api/plan") { const v = direct(options(await body(req))); return json(200, { title: v.title, scenes: v.scenes }); }
+      if (pathname === "/api/plan") { const o = options(await body(req)); return json(200, { ...outline(o), scene: isScene(o) }); }
       if (pathname === "/api/channel") { const b = await body(req); return json(200, saveChannel(b.name, options(b))); }
       if (pathname === "/api/stop") { if (job.status === "running") { job = { ...job, stopped: true, stage: "Stopping" }; cancelRender(job.project); } return json(200, {}); }
       if (pathname === "/api/make") {

@@ -9,3 +9,5 @@ narration-jobs.json
 projects/*/index.html
 projects/*/assets/gsap.min.js
 projects/*/subtitles.json
+# New films stay on this computer, because they can hold personal photos. Add one on purpose with: git add -f
+projects/*

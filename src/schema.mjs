@@ -10,6 +10,9 @@ export const THEMES = {
   forest: { bg: "#1b3a2d", ink: "#f4f9ec", accent: "#f4c95d" },
   paper: { bg: "#fdf6e9", ink: "#2d2a32", accent: "#c44d2b" },
 };
+export const EFFECTS = ["rain", "snow", "fog", "dust", "rocks", "slide", "shake", "ride", "lead", "engine"];
+// Moods the studio can compose, in beats a minute. Silent films cut on these beats.
+export const MOODS = { calm: 66, happy: 104, curious: 84, epic: 90 };
 const percent = z.number().min(-20).max(120);
 
 const base = {
@@ -25,7 +28,11 @@ const scene = z.discriminatedUnion("type", [
   z.object({ ...base, type: z.literal("title"), heading: z.string(), sub: z.string().default(""), art }),
   z.object({ ...base, type: z.literal("image"), image: z.string().describe("File in the project's assets folder"),
     heading: z.string().default(""), move: z.enum(["in", "out", "left", "right", "depth"]).default("in")
-      .describe("depth separates near from far and moves the camera, so a still picture looks three-dimensional") }),
+      .describe("depth separates near from far and moves the camera, so a still picture looks three-dimensional"),
+    camera: z.enum(["push", "pull", "left", "right", "rise"]).optional().describe("Path of the camera in a depth shot. Left out, the shots vary by themselves"),
+    overlay: z.enum(["none", "camera"]).default("none").describe("camera adds the recording marks of an action camera"),
+    untouched: z.boolean().default(false).describe("Never change the colours. Use it for the user's own photos"),
+    effects: z.array(z.enum(EFFECTS)).max(6).default([]).describe("Real movement inside a depth shot, with matching sound. ride: the road and scenery rush past, seen from behind or through the rider's eyes; lead: the same, seen from the front; engine: motor sound; dust, rocks and slide together make a landslide") }),
   z.object({ ...base, type: z.literal("story"), place: z.enum(PLACES).default("meadow"), time: z.enum(TIMES).default("day"),
     heading: z.string().default(""),
     actors: z.array(z.object({
@@ -59,7 +66,9 @@ export const videoSchema = z.object({
   lang: z.string().default("en-us"),
   captions: z.boolean().default(true),
   captionStyle: z.enum(["highlight", "plain"]).default("highlight").describe("highlight colours each word as it is spoken"),
-  music: z.string().optional().describe("Audio file in the assets folder, or auto:calm, auto:happy or auto:curious to compose a track"),
+  music: z.string().optional().describe("Audio file in the assets folder, or auto:calm, auto:happy, auto:curious or auto:epic to compose a track"),
+  cuts: z.enum(["soft", "swift", "none"]).default("soft").describe("How scenes join: every scene leaves and the next one arrives in the same direction. swift suits action"),
+  look: z.boolean().default(false).describe("Film look for depth shots: matched colours, glow, soft edges and fine grain. Use it for realistic pictures"),
   theme: z.enum(Object.keys(THEMES)).default("classic"),
   palette: z.object({ bg: z.string(), ink: z.string(), accent: z.string() }).optional(),
   scenes: z.array(scene).min(1),

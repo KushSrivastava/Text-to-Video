@@ -18,14 +18,20 @@ You get the MP4, a subtitle file and a thumbnail. Finished films stay in `projec
 
 - Reads English and Hindi text aloud, with captions that light up word by word.
 - Gives characters their own voices. Start a line with who speaks: `Girl: Look at the moon!`
+- Films a request. `Make a cinematic video of a boy riding a bike in a rainy forest` becomes painted shots that tell a small story, with moving rain, camera shake and storm sound.
+- Puts real movement into a painted ride: the road, trees and hills rush past while the rider leans. In a landslide the ground itself slides.
+- Joins scenes by movement, and cuts silent films on the beat of the music.
+- Shows how many minutes are left, and checks the finished film for black, frozen or silent parts.
 - Turns each sentence into a cartoon scene, a list, a big number or one of your pictures.
 - Moves the camera through still pictures so they look three-dimensional.
 - Paints pictures from your text on this computer, in seven styles.
-- Composes its own background music and sets the sound to YouTube's level.
+- Composes its own background music, which steps back while somebody speaks, and sets the sound to YouTube's level.
 - Makes wide, tall and square films.
 - Remembers a channel's settings, and lets you open an old film, change it and make it again.
 
-The words you type are the words that are spoken. The studio does not research or write scripts; an agent does that.
+Text that starts like `Make a video of...` is filmed. Any other text is read aloud word for word. **What is your text?** on the page lets you choose. The studio does not research or write scripts; an agent does that.
+
+Painted shots are still pictures brought to life. The world around a rider moves, but people in them do not walk, turn their heads or talk. Your own photos are shown as they are, never changed.
 
 ## With an agent
 
@@ -63,4 +69,4 @@ On Linux or macOS install Node.js 22+, Python 3.10 to 3.13 and FFmpeg, then run 
 | GSAP | Free standard licence |
 | FFmpeg | GPL, used as a separate program |
 
-The cartoon library and the music are made by this project's own code. Cloudflare and NVIDIA picture services are optional, off by default and need your own key.
+The cartoon library, the music, the sounds and the movement in the pictures are made by this project's own code. Ideas for the cuts, pacing and checks came from the open skills of HyperFrames, motion-skills, OpenTV and FreeVideo; none of their code is copied here. Cloudflare and NVIDIA picture services are optional, off by default and need your own key.

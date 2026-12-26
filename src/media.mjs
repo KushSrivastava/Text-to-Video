@@ -1,10 +1,12 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { freemem } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { sceneSeconds, SIZE } from "./compile.mjs";
 import { asset, PYTHON, ROOT } from "./paths.mjs";
+import { MOODS } from "./schema.mjs";
 
 const run = promisify(execFile);
 const hash = (...parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 12);
@@ -80,30 +82,58 @@ export async function createImage(dir, { name, prompt, seed = 7, format = "16:9"
   return { file, cached: false };
 }
 
-// Depth shots: near and far parts of a still picture move at different speeds.
-export async function depthShots(dir, video, voices) {
-  const depth = {};
-  for (const s of video.scenes.filter((s) => s.type === "image" && s.move === "depth")) {
-    const [w, h] = SIZE[video.format], seconds = sceneSeconds(s, voices[s.id]), src = asset(dir, s.image);
-    const file = `depth-${s.id}-${hash(s.image, w, h, seconds, video.fps)}.mp4`, out = asset(dir, file, false);
-    if (!existsSync(out)) {
-      await run(PYTHON, [join(ROOT, "scripts", "depth.py"), src, `${out}.part.mp4`, w, h, seconds, video.fps].map(String), { maxBuffer: 1e7 });
-      renameSync(`${out}.part.mp4`, out);
-    }
-    depth[s.id] = file;
-  }
-  return depth;
+// When each scene starts and how long it lasts.
+function schedule(video, voices) {
+  let at = 0;
+  return video.scenes.map((s) => { const seconds = sceneSeconds(s, voices[s.id]), start = at; at += seconds; return { ...s, start, seconds }; });
 }
 
-// "auto:<mood>" composes a soft track with code, so there is no licence to worry about.
-export async function composeMusic(dir, video, seconds) {
-  const mood = video.music?.match(/^auto:(calm|happy|curious)$/)?.[1];
-  if (!mood) return video.music;
-  const file = `music-${mood}-${hash(mood, Math.ceil(seconds))}.wav`, out = asset(dir, file, false);
-  if (!existsSync(out)) await run(PYTHON, [join(ROOT, "scripts", "music.py"), mood, String(Math.ceil(seconds)), out]);
+// Falling rocks arrive as a blow. The other cuts are joined by movement.
+const hits = (s) => s.effects?.includes("rocks");
+const CAMERAS = ["push", "left", "pull", "right"];
+
+// Depth shots: near and far parts of a still picture move at different speeds, and a ride really passes through it.
+export async function depthShots(dir, video, voices) {
+  const [w, h] = SIZE[video.format], all = schedule(video, voices), swing = { none: 0, soft: 0.03, swift: 0.12 }[video.cuts];
+  const moving = all.filter((s) => s.type === "image" && (s.move === "depth" || s.effects.length)), first = moving.find((s) => !s.untouched);
+  const jobs = moving.map((s, k) => {
+    const i = all.indexOf(s), look = video.look && !s.untouched;
+    const options = { effects: s.effects, move: s.camera ?? CAMERAS[k % 4], look, enter: hits(s) ? "hit" : i ? swing : 0, leave: i < all.length - 1 && !hits(all[i + 1]) ? swing : 0 };
+    const file = `depth-${s.id}-${hash("v4", s.image, w, h, s.seconds, video.fps, options, look && first !== s ? first.image : "")}.mp4`;
+    return { id: s.id, file, out: asset(dir, file, false), args: [asset(dir, s.image), w, h, s.seconds, video.fps, JSON.stringify({ ...options, ...(look && first !== s ? { match: asset(dir, first.image) } : {}) })] };
+  });
+  const todo = jobs.filter((j) => !existsSync(j.out)), lanes = freemem() > 2.5e9 ? 2 : 1;
+  await Promise.all(Array.from({ length: lanes }, async () => {
+    for (let j; (j = todo.shift());) {
+      const [src, ...rest] = j.args;
+      await run(PYTHON, [join(ROOT, "scripts", "depth.py"), src, `${j.out}.part.mp4`, ...rest].map(String), { maxBuffer: 1e7 });
+      renameSync(`${j.out}.part.mp4`, j.out);
+    }
+  }));
+  return Object.fromEntries(jobs.map((j) => [j.id, j.file]));
+}
+
+// "auto:<mood>" composes a soft track with code, so there is no licence to worry about. It steps back while somebody speaks.
+export async function composeMusic(dir, video, voices) {
+  const mood = video.music?.startsWith("auto:") && video.music.slice(5);
+  if (!mood) return { music: video.music, ducked: false };
+  if (!MOODS[mood]) throw new Error(`Unknown music mood: ${mood}. Choose from ${Object.keys(MOODS).join(", ")}.`);
+  const all = schedule(video, voices), length = Math.ceil(all.at(-1).start + all.at(-1).seconds), peak = all.find(hits)?.start;
+  const talk = all.filter((s) => voices[s.id]).map((s) => [s.start + 0.2, s.start + 0.2 + voices[s.id].seconds]);
+  const marks = JSON.stringify({ bpm: MOODS[mood], talk, ...(mood === "epic" && peak ? { peak } : {}) });
+  const file = `music-${mood}-${hash(mood, length, marks)}.wav`, out = asset(dir, file, false);
+  if (!existsSync(out)) await run(PYTHON, [join(ROOT, "scripts", "music.py"), mood, String(length), out, marks]);
+  return { music: file, ducked: true };
+}
+
+// Rain, wind, motor and rumble under the scenes that show them, and the sound of fast cuts.
+export async function composeSound(dir, video, voices) {
+  const all = schedule(video, voices), scenes = all.map((s, i) => [s.start, s.seconds, s.effects ?? [], hits(s) ? "hit" : i && video.cuts === "swift" ? "swish" : ""]);
+  if (!scenes.some(([, , e, join]) => join || e.some((x) => x !== "shake"))) return undefined;
+  const file = `sound-${hash(scenes)}.wav`, out = asset(dir, file, false);
+  if (!existsSync(out)) await run(PYTHON, [join(ROOT, "scripts", "sound.py"), JSON.stringify(scenes), String(all.at(-1).start + all.at(-1).seconds), out]);
   return file;
 }
-
 // A British voice inside an American film still needs British pronunciation.
 const langOf = (voice, lang) => (lang.startsWith("en") ? (voice.startsWith("b") ? "en-gb" : "en-us") : lang);
 

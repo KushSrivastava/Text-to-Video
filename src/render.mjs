@@ -1,12 +1,13 @@
 import { execFile, spawn } from "node:child_process";
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { freemem } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
+import { alive, move, readJson, saveJson, turn } from "./jobs.mjs";
+import { filmOf, joinArgs, shotList } from "./join.mjs";
 import { projectDir } from "./paths.mjs";
-
-const running = new Map();
 
 const bin = join(dirname(createRequire(import.meta.url).resolve("hyperframes/package.json")), "bin", "hyperframes.mjs");
 
@@ -16,42 +17,73 @@ export function hyperframes(args, cwd) {
 }
 
 export const outputFile = (dir, quality) => join(dir, "renders", `${quality}.mp4`);
+const stateFile = (dir) => join(dir, "renders", "state.json"), stopFile = (dir) => join(dir, "renders", "stop");
 
-// Starts a render and returns at once, so the agent never sits on a long tool call.
-export function startRender(name, quality) {
-  const dir = projectDir(name);
-  mkdirSync(join(dir, "renders"), { recursive: true });
-  const log = join(dir, "renders", "render.log");
-  const state = join(dir, "renders", "state.json");
-  const save = (s) => writeFileSync(state, JSON.stringify(s));
-  const startedAt = Date.now();
-  writeFileSync(log, "");
-  const fd = openSync(log, "a");
-  // Two workers are about a fifth faster, when there is memory to spare for the second.
-  const workers = Number(process.env.RENDER_WORKERS) || (freemem() > 2.5e9 ? 2 : 1);
-  const child = spawn(process.execPath, [bin, "render", ".", "-o", outputFile(dir, quality), "-q", quality,
-    "-w", String(workers), ...(quality === "delivery" ? ["--crf", "20", "--max-bitrate", "16M"] : []), // sharp on YouTube, and small enough to send
-    ...(workers > 1 ? ["--no-low-memory-mode"] : [])], { cwd: dir, stdio: ["ignore", fd, fd] });
-  closeSync(fd);
-  save({ status: "running", quality, startedAt, pid: child.pid });
-  running.set(name, child);
-  return new Promise((finish) => {
-    child.on("error", (e) => { running.delete(name); save({ status: "failed", quality, startedAt, error: e.message }); finish(1); });
-    child.on("exit", async (code) => {
-      running.delete(name);
-      const notes = code === 0 ? await extras(dir, quality).catch((e) => { appendFileSync(log, `\nSound level, subtitles or thumbnail failed: ${e.message}\n`); return ["The sound level, subtitles or thumbnail could not be finished."]; }) : undefined;
-      save({ status: code === 0 ? "done" : "failed", quality, startedAt, seconds: Math.round((Date.now() - startedAt) / 1000), ...(notes?.length ? { notes } : {}) });
-      finish(code);
-    });
-  });
+// Everything the film is made of. The same mark twice means the finished file can be used again.
+function fingerprint(dir, quality) {
+  const h = createHash("sha256").update(`1 ${quality}`), walk = (at) => {
+    for (const e of readdirSync(join(dir, at), { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const file = `${at}/${e.name}`;
+      if (e.isDirectory()) walk(file);
+      else if (e.name !== "gsap.min.js" && !e.name.includes(".part")) { const s = statSync(join(dir, file)); h.update(`${file} ${s.size} ${s.mtimeMs}\n`); }
+    }
+  };
+  for (const f of ["index.html", "film.json", "subtitles.json"]) if (existsSync(join(dir, f))) h.update(readFileSync(join(dir, f)));
+  for (const f of ["assets", "compositions"]) if (existsSync(join(dir, f))) walk(f);
+  return h.digest("hex").slice(0, 16);
 }
 
-// Stops the renderer together with the browser and encoder it started.
+// Starts a render and returns at once, so the agent never sits on a long tool call.
+export function startRender(name, quality, wait = {}) {
+  const dir = projectDir(name), out = outputFile(dir, quality), log = join(dir, "renders", "render.log"), stop = stopFile(dir);
+  mkdirSync(join(dir, "renders"), { recursive: true });
+  const made = readJson(stateFile(dir))?.made ?? {}, print = fingerprint(dir, quality), startedAt = Date.now();
+  const save = (s) => saveJson(stateFile(dir), { quality, startedAt, owner: process.pid, made, ...s });
+  if (made[quality]?.print === print && existsSync(out)) {
+    save({ status: "done", seconds: 0, reused: true, notes: made[quality].notes });
+    return Promise.resolve(0);
+  }
+  rmSync(stop, { force: true });
+  writeFileSync(log, "");
+  save({ status: "waiting" });
+  const film = filmOf(dir), stopped = () => existsSync(stop) || !!wait.stopped?.();
+  return turn("rendering", async () => {
+    const code = await new Promise((finish) => {
+      const fd = openSync(log, "a");
+      // Two workers are about a fifth faster, when there is memory to spare for the second.
+      const workers = Number(process.env.RENDER_WORKERS) || (freemem() > 2.5e9 ? 2 : 1);
+      const child = film ? spawn("ffmpeg", joinArgs(dir, film, shotList(dir, film), out), { cwd: dir, stdio: ["ignore", fd, fd] })
+        : spawn(process.execPath, [bin, "render", ".", "-o", out, "-q", quality,
+          "-w", String(workers), ...(quality === "delivery" ? ["--crf", "20", "--max-bitrate", "16M"] : []), // sharp on YouTube, and small enough to send
+          ...(workers > 1 ? ["--no-low-memory-mode"] : [])], { cwd: dir, stdio: ["ignore", fd, fd] });
+      closeSync(fd);
+      save({ status: "running" });
+      // Any program may ask for a stop. Only the one that started the renderer ends it, with the browser and encoder it opened.
+      const watch = setInterval(() => {
+        if (!stopped()) return;
+        clearInterval(watch);
+        if (process.platform === "win32") spawn("taskkill", ["/T", "/F", "/PID", String(child.pid)], { stdio: "ignore" }); else child.kill();
+      }, 500);
+      child.on("error", (e) => { clearInterval(watch); appendFileSync(log, `\n${e.message}\n`); finish(1); });
+      child.on("exit", (c) => { clearInterval(watch); finish(c ?? 1); });
+    });
+    if (stopped()) throw new Error("Stopped.");
+    if (code !== 0) { save({ status: "failed" }); return code; }
+    const notes = await extras(dir, quality).catch((e) => { appendFileSync(log, `\nSound level, subtitles or thumbnail failed: ${e.message}\n`); return ["The sound level, subtitles or thumbnail could not be finished."]; });
+    save({ status: "done", seconds: Math.round((Date.now() - startedAt) / 1000), notes, made: { ...made, [quality]: { print, notes } } });
+    return 0;
+  }, { ...wait, stopped }).catch((e) => {
+    const wanted = e.message === "Stopped.";
+    if (!wanted) appendFileSync(log, `\n${e.message}\n`);
+    save({ status: wanted ? "stopped" : "failed" });
+    return 1;
+  }).finally(() => rmSync(stop, { force: true }));
+}
+
+// Works from any program: it leaves a note that the one doing the work looks for.
 export function cancelRender(name) {
-  const child = running.get(name);
-  if (!child) return false;
-  if (process.platform === "win32") spawn("taskkill", ["/T", "/F", "/PID", String(child.pid)], { stdio: "ignore" });
-  else child.kill();
+  if (!["running", "waiting"].includes(renderStatus(name).status)) return false;
+  writeFileSync(stopFile(projectDir(name)), "");
   return true;
 }
 
@@ -64,7 +96,7 @@ async function loudness(file) {
   const part = `${file}.loud.mp4`;
   await ff(["-map", "0", "-c:v", "copy", "-af", `${goal}:measured_I=${m.input_i}:measured_TP=${m.input_tp}:measured_LRA=${m.input_lra}:measured_thresh=${m.input_thresh}:offset=${m.target_offset}`,
     "-ar", "48000", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", part]);
-  renameSync(part, file);
+  move(part, file);
 }
 
 // Looks over the finished file, so a broken film is noticed before anybody watches it.
@@ -98,12 +130,14 @@ function progress(dir) {
 }
 
 export function renderStatus(name) {
-  const dir = projectDir(name);
-  const state = join(dir, "renders", "state.json");
-  if (!existsSync(state)) return { status: "none" };
-  const s = JSON.parse(readFileSync(state, "utf8"));
-  if (s.status === "done") return { ...s, file: outputFile(dir, s.quality), megabytes: +(statSync(outputFile(dir, s.quality)).size / 1e6).toFixed(1) };
-  if (s.status === "failed") return { ...s, log: readFileSync(join(dir, "renders", "render.log"), "utf8").slice(-1500) };
-  try { process.kill(s.pid, 0); } catch { return { ...s, status: "failed", log: "The render stopped before it finished. Start it again." }; }
-  return { ...s, percent: progress(dir), runningFor: Math.round((Date.now() - s.startedAt) / 1000) };
+  const dir = projectDir(name), s = readJson(stateFile(dir));
+  if (!s) return { status: "none" };
+  const { status, quality, startedAt, seconds, notes, reused } = s, file = outputFile(dir, quality);
+  if (status === "done") return existsSync(file) ? { status, quality, seconds, file, megabytes: +(statSync(file).size / 1e6).toFixed(1), ...(reused ? { reused: "Nothing had changed, so the finished film was kept." } : {}), ...(notes?.length ? { notes } : {}) } : { status: "none" };
+  if (status === "stopped") return { status, quality };
+  const log = existsSync(join(dir, "renders", "render.log")) ? readFileSync(join(dir, "renders", "render.log"), "utf8") : "";
+  if (status === "failed") return { status, quality, log: log.trim().slice(-900) };
+  if (!alive(s.owner ?? s.pid)) return { status: "failed", quality, log: "The program that made this film was closed before it finished. Start it again." };
+  const runningFor = Math.round((Date.now() - startedAt) / 1000);
+  return status === "waiting" ? { status, quality, runningFor, reason: "Another film is being worked on. This one starts by itself after it." } : { status, quality, percent: progress(dir), runningFor };
 }

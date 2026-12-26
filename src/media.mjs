@@ -1,10 +1,12 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { freemem } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { sceneSeconds, SIZE } from "./compile.mjs";
+import { move, turn } from "./jobs.mjs";
+import { isMoving, joinable } from "./join.mjs";
 import { asset, PYTHON, ROOT } from "./paths.mjs";
 import { MOODS } from "./schema.mjs";
 
@@ -64,13 +66,16 @@ const providers = {
   },
 };
 
-export async function createImage(dir, { name, prompt, seed = 7, format = "16:9", provider = process.env.IMAGE_PROVIDER || "local" }) {
+export async function createImage(dir, { name, prompt, seed = 7, format = "16:9", provider = process.env.IMAGE_PROVIDER || "local" }, wait = {}) {
   if (provider === "local") {
     const file = `${name}-${hash("local", prompt, seed, format)}.png`, out = asset(dir, file, false), part = `${out}.part.png`;
     if (existsSync(out)) return { file, cached: true };
-    await localImage(prompt, seed, format, part);
-    renameSync(part, out); // a stopped run never leaves half a picture behind
-    return { file, cached: false };
+    return turn("painting a picture", async () => {
+      if (existsSync(out)) return { file, cached: true }; // painted by somebody else while this one waited
+      await localImage(prompt, seed, format, part);
+      move(part, out); // a stopped run never leaves half a picture behind
+      return { file, cached: false };
+    }, wait);
   }
   if (!providers[provider]) throw new Error(`Unknown image provider: ${provider}`);
   const file = `${name}-${hash(provider, prompt, seed)}.jpg`;
@@ -93,23 +98,25 @@ const hits = (s) => s.effects?.includes("rocks");
 const CAMERAS = ["push", "left", "pull", "right"];
 
 // Depth shots: near and far parts of a still picture move at different speeds, and a ride really passes through it.
-export async function depthShots(dir, video, voices) {
+export async function depthShots(dir, video, voices, wait = {}) {
   const [w, h] = SIZE[video.format], all = schedule(video, voices), swing = { none: 0, soft: 0.03, swift: 0.12 }[video.cuts];
-  const moving = all.filter((s) => s.type === "image" && (s.move === "depth" || s.effects.length)), first = moving.find((s) => !s.untouched);
+  const master = joinable(video), picture = (at) => Math.round(at * video.fps); // joined shots are counted in whole pictures
+  const moving = all.filter(isMoving), first = moving.find((s) => !s.untouched);
   const jobs = moving.map((s, k) => {
     const i = all.indexOf(s), look = video.look && !s.untouched;
-    const options = { effects: s.effects, move: s.camera ?? CAMERAS[k % 4], look, enter: hits(s) ? "hit" : i ? swing : 0, leave: i < all.length - 1 && !hits(all[i + 1]) ? swing : 0 };
-    const file = `depth-${s.id}-${hash("v4", s.image, w, h, s.seconds, video.fps, options, look && first !== s ? first.image : "")}.mp4`;
+    const options = { effects: s.effects, move: s.camera ?? CAMERAS[k % 4], look, enter: hits(s) ? "hit" : i ? swing : 0, leave: i < all.length - 1 && !hits(all[i + 1]) ? swing : 0,
+      ...(master ? { master, frames: picture(s.start + s.seconds) - picture(s.start) } : {}), ...(s.overlay === "camera" ? { marks: s.start } : {}) };
+    const file = `depth-${s.id}-${hash("v6", s.image, w, h, s.seconds, video.fps, options, look && first !== s ? first.image : "")}.mp4`;
     return { id: s.id, file, out: asset(dir, file, false), args: [asset(dir, s.image), w, h, s.seconds, video.fps, JSON.stringify({ ...options, ...(look && first !== s ? { match: asset(dir, first.image) } : {}) })] };
   });
-  const todo = jobs.filter((j) => !existsSync(j.out)), lanes = freemem() > 2.5e9 ? 2 : 1;
-  await Promise.all(Array.from({ length: lanes }, async () => {
+  const todo = jobs.filter((j) => !existsSync(j.out));
+  if (todo.length) await turn("moving the pictures", () => Promise.all(Array.from({ length: freemem() > 2.5e9 ? 2 : 1 }, async () => {
     for (let j; (j = todo.shift());) {
       const [src, ...rest] = j.args;
       await run(PYTHON, [join(ROOT, "scripts", "depth.py"), src, `${j.out}.part.mp4`, ...rest].map(String), { maxBuffer: 1e7 });
-      renameSync(`${j.out}.part.mp4`, j.out);
+      move(`${j.out}.part.mp4`, j.out);
     }
-  }));
+  })), wait);
   return Object.fromEntries(jobs.map((j) => [j.id, j.file]));
 }
 
@@ -137,22 +144,39 @@ export async function composeSound(dir, video, voices) {
 // A British voice inside an American film still needs British pronunciation.
 const langOf = (voice, lang) => (lang.startsWith("en") ? (voice.startsWith("b") ? "en-gb" : "en-us") : lang);
 
+// F1 to F5 and M1 to M5 belong to the second voice engine, Supertonic. Every other name is a Kokoro voice.
+function speaker(s, video) {
+  const voice = s.voice ?? video.voice, lang = langOf(voice, video.lang);
+  if (!/^[FM][1-5]$/.test(voice)) return { voice, lang };
+  if (!existsSync(join(ROOT, "models", "supertonic3", "onnx", "vocoder.onnx"))) throw new Error(`Voice ${voice} needs the second voice engine, which is not installed.`);
+  return { engine: "supertonic", voice, lang: lang.slice(0, 2) };
+}
+
+// A WAV file says how long it is in its first bytes.
+export function wavSeconds(file) {
+  const b = readFileSync(file);
+  for (let at = 12, perSecond = 0; at + 8 <= b.length;) {
+    const part = b.toString("latin1", at, at + 4), size = b.readUInt32LE(at + 4);
+    if (part === "fmt ") perSecond = b.readUInt32LE(at + 16);
+    if (part === "data" && perSecond) return Math.min(size, b.length - at - 8) / perSecond;
+    at += 8 + size + (size % 2);
+  }
+  throw new Error(`${file} is not a sound file.`);
+}
+
 // One Python process narrates every scene that is new or changed, so the voice model loads once.
-export async function narrate(dir, video) {
-  const jobs = video.scenes.filter((s) => s.narration.trim()).map((s) => ({
-    id: s.id, text: s.narration, voice: s.voice ?? video.voice, lang: langOf(s.voice ?? video.voice, video.lang),
-    file: `voice-${s.id}-${hash(s.narration, s.voice ?? video.voice, langOf(s.voice ?? video.voice, video.lang))}.wav`,
-  }));
+export async function narrate(dir, video, wait = {}) {
+  const jobs = video.scenes.filter((s) => s.narration.trim()).map((s) => {
+    const by = speaker(s, video);
+    return { id: s.id, text: s.narration, ...by, file: `voice-${s.id}-${hash(s.narration, by.voice, by.lang)}.wav` };
+  });
   const todo = jobs.filter((j) => !existsSync(asset(dir, j.file, false)));
   if (todo.length) {
     const list = join(dir, "narration-jobs.json");
     writeFileSync(list, JSON.stringify(todo.map((j) => ({ ...j, out: asset(dir, j.file, false) }))));
-    try { await run(PYTHON, [join(ROOT, "scripts", "tts.py"), list], { maxBuffer: 1e7 }); } finally { rmSync(list, { force: true }); }
+    try { await turn("recording the voice", () => run(PYTHON, [join(ROOT, "scripts", "tts.py"), list], { maxBuffer: 1e7 }), wait); } finally { rmSync(list, { force: true }); }
   }
   const voices = {};
-  for (const j of jobs) {
-    const { stdout } = await run("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", asset(dir, j.file)]);
-    voices[j.id] = { file: j.file, seconds: Number(stdout) };
-  }
+  for (const j of jobs) voices[j.id] = { file: j.file, seconds: wavSeconds(asset(dir, j.file)) };
   return { voices, generated: todo.length, reused: jobs.length - todo.length };
 }

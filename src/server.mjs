@@ -1,33 +1,47 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { ACTIONS, ANIMALS, castNames, PEOPLE, PLACES, PROP_MOVES, PROPS, savedCast, TIMES } from "./library.mjs";
+import { examine } from "./doctor.mjs";
 import { isIdea } from "./idea.mjs";
+import { alive, explain, readJson, saveJson, until } from "./jobs.mjs";
 import { addFile, channels, planFilm, saveChannel, STYLES } from "./make.mjs";
 import { createImage } from "./media.mjs";
-import { projectDir, ROOT } from "./paths.mjs";
+import { openProject, projectDir, ROOT } from "./paths.mjs";
 import { cancelRender, renderStatus, startRender } from "./render.mjs";
 import { THEMES, videoSchema } from "./schema.mjs";
 import { build, check, snapshot } from "./studio.mjs";
 
-const server = new McpServer({ name: "video-studio", version: "0.1.0" });
+const server = new McpServer({ name: "video-studio", version: "0.3.0" });
 const project = z.string().describe("Project name, for example how-lightning-works");
 
+const wait = z.number().min(0).max(50).default(40).describe("Seconds to wait for news. The answer comes at once when the work is done");
+
+// These work on a project that is there already. A typing mistake must not start a new, empty one.
+const EXISTING = new Set(["images_status", "build_video", "start_render", "render_status", "cancel_render"]);
+let lastFailure = "";
+
+// Every failure says what to do next. The same failing call twice in a row gets a plain warning, or a small model may repeat it for ever.
 function tool(name, description, inputSchema, fn) {
   server.registerTool(name, { description, inputSchema }, async (args) => {
+    const call = JSON.stringify([name, args]);
     try {
-      return { content: [{ type: "text", text: JSON.stringify(await fn(args), null, 2) }] };
+      if (EXISTING.has(name)) openProject(args.project);
+      const answer = await fn(args);
+      lastFailure = "";
+      return { content: [{ type: "text", text: JSON.stringify(answer) }] };
     } catch (e) {
-      return { isError: true, content: [{ type: "text", text: e.message }] };
+      const { error, next } = explain(e), again = call === lastFailure ? "\nThis exact call failed before. Change something, or ask the user." : "";
+      lastFailure = call;
+      return { isError: true, content: [{ type: "text", text: `${error}${next ? `\nNext: ${next}` : ""}${again}` }] };
     }
   });
 }
-
 tool("save_video_plan", "Validate and save the scene plan (video.json) for a project. Call this first, and again after any change.",
   { project, video: videoSchema }, ({ project, video }) => {
-    writeFileSync(join(projectDir(project), "video.json"), JSON.stringify(video, null, 2));
+    saveJson(join(projectDir(project), "video.json"), video);
     return { saved: true, scenes: video.scenes.length };
   });
 
@@ -55,7 +69,7 @@ tool("save_character", "Save a named character so it looks the same in every fil
   ({ name, ...look }) => {
     if (PEOPLE[name] || ANIMALS[name]) throw new Error(`${name} is a built-in character. Pick another name.`);
     mkdirSync(join(ROOT, "library"), { recursive: true });
-    writeFileSync(join(ROOT, "library", "characters.json"), JSON.stringify({ ...savedCast(), [name]: look }, null, 2));
+    saveJson(join(ROOT, "library", "characters.json"), { ...savedCast(), [name]: look });
     return { saved: name };
   });
 
@@ -69,29 +83,36 @@ tool("create_image", "Generate a still on this computer, free and without a key.
     format: z.enum(["16:9", "9:16", "1:1"]).default("16:9"), provider: z.enum(["local", "cloudflare", "nvidia"]).optional() },
   ({ project, ...rest }) => createImage(projectDir(project), rest));
 
-// Painting several shots takes minutes, so it runs as a job and the agent never sits on one long call.
-const painting = new Map();
-const paintStatus = (project) => {
-  const p = painting.get(project);
+// Painting several shots takes minutes, so it runs as a job. Its state is a file: any agent can read it, also after a restart.
+const painting = (project) => join(projectDir(project), "painting.json");
+function paintStatus(project) {
+  const p = readJson(painting(project));
   if (!p) return { status: "none" };
-  const each = p.done.length ? (Date.now() - p.startedAt) / 1000 / p.done.length : 50;
-  return { status: p.status, painted: p.done, ...(p.error ? { error: p.error } : {}), ...(p.status === "running" ? { secondsLeft: Math.round((p.total - p.done.length) * each) } : {}) };
-};
+  const { status, owner, total, startedAt, painted, error } = p;
+  if (status === "running" && !alive(owner)) return { status: "interrupted", painted, next: "The program that painted was closed. Call create_images again with the same shots. Finished pictures are kept." };
+  const each = painted.length ? (Date.now() - startedAt) / 1000 / painted.length : 50;
+  return { status, painted, ...(error ? { error } : {}), ...(status === "running" ? { secondsLeft: Math.round((total - painted.length) * each) } : {}) };
+}
 tool("create_images", "Paint every shot of a film in one go, in the background. Returns at once; then call images_status. Better than several create_image calls.",
   { project, format: z.enum(["16:9", "9:16", "1:1"]).default("16:9"), style: z.enum(Object.keys(STYLES)).optional().describe("Added to every prompt, so the pictures match"),
     shots: z.array(z.object({ name: z.string().regex(/^[a-z][a-z0-9-]*$/), prompt: z.string().min(10), seed: z.number().int().min(1).optional() })).min(1).max(12) },
   ({ project, format, style, shots }) => {
-    if (painting.get(project)?.status === "running") throw new Error("Pictures for this project are already being painted. Call images_status.");
-    const dir = projectDir(project), p = { status: "running", total: shots.length, done: [], startedAt: Date.now() };
-    painting.set(project, p);
+    if (paintStatus(project).status === "running") throw new Error("Pictures for this project are already being painted.");
+    const dir = projectDir(project), job = { status: "running", owner: process.pid, total: shots.length, painted: [], startedAt: Date.now() }, save = () => saveJson(painting(project), job);
+    save();
     (async () => {
-      for (const [i, s] of shots.entries()) p.done.push({ name: s.name, file: (await createImage(dir, { name: s.name, prompt: style ? `${s.prompt}, ${STYLES[style]}` : s.prompt, seed: s.seed ?? 7 + i, format })).file });
-      p.status = "done";
-    })().catch((e) => { p.status = "failed"; p.error = e.message; });
+      for (const [i, s] of shots.entries()) {
+        const { file } = await createImage(dir, { name: s.name, prompt: style ? `${s.prompt}, ${STYLES[style]}` : s.prompt, seed: s.seed ?? 7 + i, format });
+        job.painted.push({ name: s.name, file });
+        save();
+      }
+      job.status = "done";
+    })().catch((e) => { job.status = "failed"; job.error = explain(e).error; }).finally(save);
     return paintStatus(project);
   });
 
-tool("images_status", "How far create_images is, with the file name of each finished picture. Ask about every 40 seconds.", { project }, ({ project }) => paintStatus(project));
+tool("images_status", "How far create_images is, with the file name of each finished picture.", { project, wait },
+  ({ project, wait }) => until(() => paintStatus(project), (s) => s.status === "running", wait));
 
 tool("build_video", "Narrate new lines, compile the scenes, run the checks and take one still per scene. Look at the stills before rendering.",
   { project }, async ({ project }) => {
@@ -101,13 +122,16 @@ tool("build_video", "Narrate new lines, compile the scenes, run the checks and t
 
 tool("start_render", "Start rendering to MP4 and return at once. Use draft for review and delivery for the final file.",
   { project, quality: z.enum(["draft", "looks", "delivery"]).default("draft") }, ({ project, quality }) => {
-    if (renderStatus(project).status === "running") throw new Error("A render of this project is already running");
+    if (!existsSync(join(projectDir(project), "index.html"))) throw new Error(`${project} is not built yet.`);
+    if (["running", "waiting"].includes(renderStatus(project).status)) throw new Error("A render of this project is already running.");
     startRender(project, quality);
     return renderStatus(project);
   });
 
-tool("render_status", "Progress of the latest render, and the file path once it is done. notes lists anything odd in the finished film, such as a black or silent part: look at those moments and fix them.", { project }, ({ project }) => renderStatus(project));
+tool("render_status", "Progress of the latest render, and the file path once it is done. notes lists anything odd in the finished film, such as a black or silent part: look at those moments and fix them.", { project, wait },
+  ({ project, wait }) => until(() => renderStatus(project), (s) => ["running", "waiting"].includes(s.status), wait));
 
 tool("cancel_render", "Stop the render that is running.", { project }, ({ project }) => ({ stopped: cancelRender(project) }));
 
+tool("check_studio", "What is installed, what is missing and what is running. Call it when something does not work.", {}, () => examine());
 await server.connect(new StdioServerTransport());

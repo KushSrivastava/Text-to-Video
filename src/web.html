@@ -21,12 +21,13 @@ ol,ul{margin:0;padding-left:22px}li{margin:6px 0;overflow-wrap:anywhere}#films{l
 .link{border:0;padding:0;text-decoration:underline}progress{width:100%;height:14px;accent-color:var(--main)}#films li{margin:12px 0}
 @media(max-width:800px){main{grid-template-columns:minmax(0,1fr)}}
 </style></head><body><main>
-<header><h1>Animated video studio</h1><p>Everything is made on this computer. It is free, and nothing is uploaded.</p></header>
+<header><h1>Animated video studio</h1><p id="about">Everything is made on this computer. It is free, and nothing is uploaded.</p></header>
 <section><form id="form">
 <label for="channel">Channel</label><div class="row"><select id="channel"><option value="">No channel</option></select><button type="button" id="keep">Save settings as a channel</button></div>
 <label for="example">Start from an example</label><select id="example"><option value="">Choose an example</option></select>
 <label for="mode">What is your text?</label><select id="mode"><option value="auto">Decide for me</option><option value="speak">Words to read aloud</option><option value="scene">A scene to show, such as: Make a video of a boy riding in the rain</option></select>
 <label for="text">Your text</label><textarea id="text" required placeholder="Paste the words you want spoken, in English or Hindi. A short first line becomes the title. Or describe a scene in English, starting with: Make a cinematic video of"></textarea><p><small>For a conversation, start each line with who speaks, such as Girl: or Grandpa:</small></p>
+<div id="pen" hidden><div class="row"><button type="button" id="write">Write the words for me</button></div><p><small id="penNote"></small></p></div>
 <label for="files">Your pictures (optional)</label><div id="drop" tabindex="0" role="button">Drop pictures here or click to choose</div><input id="files" type="file" accept=".png,.jpg,.jpeg,.webp" multiple hidden>
 <div id="thumbs"></div><p><small>To place a picture, name the file after a word in that scene, such as sunlight.jpg. Your pictures are shown as they are: the studio cannot put the person in a photo into a new scene.</small></p>
 <div class="grid">
@@ -89,13 +90,23 @@ $("plan").onclick = async () => {
     const list = el("ol"); list.append(...p.scenes.map((s) => { const li = el("li", s.narration || s.heading); li.append(el("br"), el("small", about(s))); return li; }));
     $("scenes").replaceChildren(el("h2", `Scenes: ${p.title}`), list, el("p", p.scene ? `Each shot is painted, which takes about a minute. No voice is added. A bike is painted as a motorbike unless you write bicycle.${images.length ? " Your pictures follow, unchanged." : ""}` : images.length ? "Your pictures will replace the matching scenes." : "")); } catch (e) { fail(e.message); }
 };
+let penBusy = false;
+$("write").onclick = async () => {
+  penBusy = true; $("write").disabled = true; $("write").textContent = "Writing...";
+  try { const w = await call("/api/write", { text: $("text").value, voice: $("voice").value }); $("text").value = w.text; $("mode").value = "speak"; $("scenes").hidden = false;
+    $("scenes").replaceChildren(el("h2", "The words are ready"), el("p", `${w.words} words, written by ${w.by}. A model can be wrong, so check the facts and change what you like. Then press Make video.`)); }
+  catch (e) { fail(e.message); }
+  penBusy = false; $("write").disabled = false; $("write").textContent = "Write the words for me";
+};
 $("form").onsubmit = async (e) => { e.preventDefault(); $("go").disabled = true; try { await call("/api/make", { ...values(), images }); shown = ""; await refresh(); $("now").scrollIntoView({ block: "center" }); } catch (e) { $("go").disabled = false; fail(e.message); } };
 async function refresh() {
   clearTimeout(waiting);
   try {
-    const { job, films, painter, channels, people, styles, examples: scripts } = await call("/api/state"), busy = job.status === "running", now = $("now");
+    const { job, films, writer, painter, channels, people, styles, examples: scripts } = await call("/api/state"), busy = job.status === "running", now = $("now");
     examples = scripts; fill("example", examples.map((e) => e.name)); saved = channels; fill("channel", Object.keys(channels)); fill("presenter", people); fill("style", styles);
-    $("go").disabled = busy; $("pictures").disabled = !painter;
+    $("go").disabled = busy; $("pictures").disabled = !painter; $("pen").hidden = !writer;
+    if (writer && !penBusy) { const here = writer.where === "local"; $("penNote").textContent = `Type what the video is about, such as: How volcanoes work, 40 seconds. ${here ? "The words are written on this computer." : `Your text is sent to ${label(writer.where)} for this, so leave out anything private.`}`;
+      $("about").textContent = `Everything is made on this computer. It is free, and nothing is uploaded${here ? "." : ", except when you use the writing button."}`; }
     if (busy) { now.hidden = false; now.replaceChildren(el("h2", `Making: ${job.title}`), el("p", job.stage), el("progress", "", job.percent === undefined ? {} : { max: 100, value: job.percent }), el("p", `${job.percent === undefined ? "" : `${job.percent}%, `}${clock((Date.now() - job.startedAt) / 1000)} so far${job.readyAt > Date.now() + 20000 ? `, about ${Math.max(1, Math.round((job.readyAt - Date.now()) / 60000))} min left` : ""}`), el("button", "Stop", { type: "button", disabled: !!job.stopped, onclick: () => call("/api/stop", {}).then(refresh) })); }
     else if (job.status !== "idle" && shown !== `${job.project}${job.status}`) {
       shown = `${job.project}${job.status}`; now.hidden = false;

@@ -36,7 +36,7 @@ export function imagine({ title, text, pictures = 0, style, images = [] }) {
   // "Bike" means a motorbike unless the words say bicycle. Its rider is an adult with a helmet.
   if (/\b(bikes?|motor ?bikes?|motorcycles?)\b/i.test(idea) && !/\b(bicycles?|cycles?|cycling|pedal\w*)\b/i.test(idea)) idea = idea.replace(/\b(?:motor ?)?bikes?\b/gi, "motorcycle").replace(/\bboy\b/gi, "young man").replace(/\bgirl\b/gi, "young woman");
   if (!idea) throw new Error("Say what the video should show.");
-  if (/^(how|why|what|when|explain\w*|the (history|importance|benefits|causes) of|benefits of)\b/i.test(idea)) throw new Error("This asks the studio to write an explanation, and this page cannot write scripts. Paste the words you want spoken, or ask Claude Code or OpenCode in this folder to write the film.");
+  if (/^(how|why|what|when|explain\w*|the (history|importance|benefits|causes) of|benefits of)\b/i.test(idea)) throw new Error("This asks for an explanation, so it needs words first. Paste the words you want spoken, press Write the words for me if you have set up a free writing model, or ask Claude Code or OpenCode in this folder.");
 
   const look = find(LOOKS, `${asked} ${idea}`)[0]?.[0] ?? style ?? "cinematic";
   const weather = find(WEATHER, idea), events = find(EVENTS, idea), light = find(TIMES, idea).map(([name]) => name);

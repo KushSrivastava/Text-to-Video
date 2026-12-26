@@ -22,7 +22,8 @@ const base = {
   seconds: z.number().min(1).max(60).optional().describe("Only for scenes without narration, or to hold longer"),
 };
 
-const art = z.array(z.enum(Object.keys(PROPS))).max(2).default([]).describe("Up to two drawings from the library beside the words");
+// Names are checked here and listed once by list_library, so the agent does not receive the whole list with every request.
+const art = z.array(z.string().refine((p) => Object.hasOwn(PROPS, p), { error: "is not a drawing in the library. Call list_library" })).max(2).default([]).describe("Up to two drawings from the library beside the words");
 
 const scene = z.discriminatedUnion("type", [
   z.object({ ...base, type: z.literal("title"), heading: z.string(), sub: z.string().default(""), art }),
@@ -62,7 +63,7 @@ export const videoSchema = z.object({
   title: z.string(),
   format: z.enum(["16:9", "9:16", "1:1"]).default("16:9"),
   fps: z.union([z.literal(24), z.literal(30)]).default(24),
-  voice: z.string().default("af_heart"),
+  voice: z.string().default("af_heart").describe("Kokoro voice. Hindi: hf_alpha, hf_beta, hm_omega, hm_psi. F1 to F5 and M1 to M5 are a second engine, if installed"),
   lang: z.string().default("en-us"),
   captions: z.boolean().default(true),
   captionStyle: z.enum(["highlight", "plain"]).default("highlight").describe("highlight colours each word as it is spoken"),

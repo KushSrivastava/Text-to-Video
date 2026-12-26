@@ -4,15 +4,19 @@ import { createReadStream, existsSync, mkdtempSync, readdirSync, readFileSync, r
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { explain } from "./jobs.mjs";
 import { PEOPLE, savedCast } from "./library.mjs";
-import { channels, isScene, makeFilm, newName, outline, saveChannel, STYLES } from "./make.mjs";
+import { channels, isScene, makeFilm, newName, outline, saveChannel, STYLES, understand } from "./make.mjs";
 import { asset, projectDir, ROOT } from "./paths.mjs";
 import { cancelRender, renderStatus } from "./render.mjs";
 import { MOODS, THEMES } from "./schema.mjs";
+import { write, writers } from "./writer.mjs";
 
 const PORT = Number(process.env.STUDIO_PORT || 4321), LIMIT = 80 * 1024 * 1024;
 const page = join(ROOT, "src", "web.html"), projects = join(ROOT, "projects");
-let job = { status: "idle" };
+let job = { status: "idle" }, writer;
+// Who can write words for free, looked up beside the page so that it never waits for the answer.
+const findWriter = () => { writers().then(({ list: [w] }) => { writer = w && { where: w.name, model: w.models[0] }; }).catch(() => {}); return writer; };
 
 const VOICES = ["af_heart", "af_bella", "am_michael", "am_puck", "bf_emma", "bm_george", "hf_alpha", "hm_omega"];
 const pick = (value, allowed, fallback) => (allowed.includes(value) ? value : fallback);
@@ -43,7 +47,15 @@ function films() {
 }
 
 async function start(b) {
-  const o = options(b), first = outline(o); // checks the text before anything is written
+  const asked = options(b);
+  let o, first;
+  // The place is taken before the first wait, so a second click cannot start another film.
+  job = { status: "running", stage: "Reading your text", startedAt: Date.now() };
+  try {
+    o = await understand(asked);
+    first = outline(o); // checks the text before anything is written
+    if (job.stopped) throw new Error("Stopped.");
+  } catch (e) { job = { status: "idle" }; throw e; }
   const name = newName(first.title), temp = mkdtempSync(join(tmpdir(), "studio-"));
   const images = (Array.isArray(b.images) ? b.images : []).slice(0, 40).map((img, i) => {
     const file = join(temp, `${String(img.name ?? "picture").replace(/[^\p{L}\p{M}\p{N}. _-]/gu, "").replace(/\.\w+$/, "") || "picture"}-${i + 1}.${pick(String(img.name ?? "").split(".").at(-1).toLowerCase(), ["png", "jpg", "jpeg", "webp"], "png")}`);
@@ -53,7 +65,7 @@ async function start(b) {
   job = { status: "running", project: name, title: first.title, stage: "Starting", startedAt: Date.now() };
   makeFilm(name, { ...o, images }, (stage, left) => { job = { ...job, stage, readyAt: left ? Date.now() + left * 1000 : undefined, rendering: stage.startsWith("Rendering") }; }, () => job.stopped)
     .then((r) => { job = { ...job, status: "done", seconds: r.seconds, notes: r.notes, took: Math.round((Date.now() - job.startedAt) / 1000), url: `/films/${name}?v=${Date.now()}` }; })
-    .catch((e) => { if (!job.stopped) console.error(e); job = { ...job, status: "failed", error: String(e.stderr || e.message).trim().slice(-600) }; })
+    .catch((e) => { if (!job.stopped) console.error(e); job = { ...job, status: "failed", error: explain(e).error }; })
     .finally(() => rmSync(temp, { recursive: true, force: true }));
   return job;
 }
@@ -96,7 +108,7 @@ const server = createServer(async (req, res) => {
     if (req.method === "GET" && pathname === "/") { res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }); return res.end(readFileSync(page)); }
     if (req.method === "GET" && pathname === "/api/state") {
       const live = job.status === "running" && job.rendering ? { ...job, percent: renderStatus(job.project).percent ?? 0 } : job;
-      return json(200, { job: live, films: films(), examples: JSON.parse(readFileSync(join(ROOT, "examples", "scripts.json"), "utf8")), channels: channels(), people: [...Object.keys(savedCast()), ...Object.keys(PEOPLE)], styles: Object.keys(STYLES), painter: existsSync(join(ROOT, "models", "dreamshaper8-lcm-q8.gguf")) });
+      return json(200, { job: live, films: films(), examples: JSON.parse(readFileSync(join(ROOT, "examples", "scripts.json"), "utf8")), channels: channels(), people: [...Object.keys(savedCast()), ...Object.keys(PEOPLE)], styles: Object.keys(STYLES), writer: findWriter(), painter: existsSync(join(ROOT, "models", "dreamshaper8-lcm-q8.gguf")) });
     }
     const extra = req.method === "GET" && /^\/(open|subtitles|thumbnail)\/([a-z0-9-]+)$/.exec(pathname);
     if (extra?.[1] === "open") return json(200, reopen(extra[2]));
@@ -104,9 +116,10 @@ const server = createServer(async (req, res) => {
     if (extra) return sendExtra(res, extra[2], "thumbnail.jpg", "image/jpeg");
     if (req.method === "GET" && pathname.startsWith("/films/")) return sendFilm(req, res, pathname.slice(7));
     if (req.method === "POST" && req.headers["content-type"] === "application/json") {
-      if (pathname === "/api/plan") { const o = options(await body(req)); return json(200, { ...outline(o), scene: isScene(o) }); }
+      if (pathname === "/api/plan") { const o = await understand(options(await body(req))); return json(200, { ...outline(o), scene: isScene(o) }); }
+      if (pathname === "/api/write") { const b = await body(req); return json(200, await write({ topic: b.text, lang: String(b.voice ?? "").startsWith("h") ? "hi" : "en" })); }
       if (pathname === "/api/channel") { const b = await body(req); return json(200, saveChannel(b.name, options(b))); }
-      if (pathname === "/api/stop") { if (job.status === "running") { job = { ...job, stopped: true, stage: "Stopping" }; cancelRender(job.project); } return json(200, {}); }
+      if (pathname === "/api/stop") { if (job.status === "running") { job = { ...job, stopped: true, stage: "Stopping" }; if (job.project) cancelRender(job.project); } return json(200, {}); }
       if (pathname === "/api/make") {
         const b = await body(req);
         if (job.status === "running") return json(409, { error: "A film is already being made. Wait for it to finish." });

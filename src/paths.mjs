@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { delimiter, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -15,8 +15,20 @@ for (const tool of ["ffmpeg", "ffprobe"]) {
 }
 export const PYTHON = process.env.STUDIO_PYTHON || join(ROOT, ".venv", process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
 
+const named = (name) => { if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) throw new Error("Project names use lowercase letters, digits and dashes"); };
+
+// For steps that need a project to exist. A typing mistake must not start a new, empty one.
+export function openProject(name) {
+  named(name);
+  const all = join(ROOT, "projects");
+  if (existsSync(join(all, name))) return name;
+  const words = name.split("-").filter((w) => w.length > 2);
+  const near = existsSync(all) ? readdirSync(all, { withFileTypes: true }).filter((e) => e.isDirectory() && words.some((w) => e.name.includes(w))).map((e) => e.name).slice(0, 4) : [];
+  throw new Error(`There is no project called ${name}.${near.length ? ` Did you mean ${near.join(" or ")}?` : ""}`);
+}
+
 export function projectDir(name) {
-  if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) throw new Error("Project names use lowercase letters, digits and dashes");
+  named(name);
   const dir = join(ROOT, "projects", name);
   mkdirSync(join(dir, "assets"), { recursive: true });
   return dir;

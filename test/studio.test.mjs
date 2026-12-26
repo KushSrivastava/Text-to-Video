@@ -126,7 +126,7 @@ test("a request is filmed as shots and never read aloud", () => {
   assert.equal(short.shots.length * short.seconds, 5);
   assert.ok(short.shots[0].show.includes("river"));
   assert.equal(imagine({ text: "Make a 5 second video of a cat", images: ["a.png"] }).seconds, 2.5);
-  assert.throws(() => imagine({ text: "Make a video about how vaccines work" }), /cannot write scripts/);
+  assert.throws(() => imagine({ text: "Make a video about how vaccines work" }), /needs words first/);
   assert.throws(() => imagine({ text: "एक लड़के का वीडियो बनाओ" }), /English/);
   for (const e of JSON.parse(readFileSync(join(ROOT, "examples", "scripts.json"), "utf8"))) assert.ok(!isIdea(e.text), e.name);
   assert.ok(!isIdea("Make hay while the sun shines."));

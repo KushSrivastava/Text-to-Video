@@ -6,6 +6,8 @@ import json
 import pathlib
 import subprocess
 import sys
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 
 import cv2
 import numpy as np
@@ -17,7 +19,9 @@ src, out, out_w, out_h, seconds, fps = sys.argv[1], sys.argv[2], *map(float, sys
 options = json.loads(sys.argv[7]) if len(sys.argv) > 7 else {}
 effects, move, look = set(options.get("effects", [])), options.get("move", "push"), options.get("look", False)
 enter, leave = options.get("enter", 0), options.get("leave", 0)
-out_w, out_h, frames = int(out_w), int(out_h), max(2, round(seconds * fps))
+# frames: the exact number of pictures, so joined shots stay in step with the sound. marks: start time of an action-camera clock.
+# master: the shot goes into the film as it is, so its size is limited here.
+out_w, out_h, frames = int(out_w), int(out_h), options.get("frames") or max(2, round(seconds * fps))
 
 
 def read(path):
@@ -213,7 +217,7 @@ def tumble(img, p):
 
 
 def sway(t, k):
-    return sum(np.sin(2 * np.pi * f * t + a) / (n + 1) for n, (f, a) in enumerate(wobble[k:k + 3]))
+    return float(sum(np.sin(2 * np.pi * f * t + a) / (n + 1) for n, (f, a) in enumerate(wobble[k:k + 3])))
 
 
 def weather(img, i, p):
@@ -257,16 +261,49 @@ cx, cy, reach = w / 2, h / 2, 0.022 * w
 if subject is not None:
     columns, rows = np.flatnonzero(subject.max(0) > 0.5), np.flatnonzero(subject.max(1) > 0.5)
     foot_x, foot_y = float(columns.mean()), float(rows.max())
-filters = f"scale={out_w}:{out_h}:flags=lanczos" + (",noise=alls=3:allf=t" if look else "")
-ff = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}", "-r", str(fps), "-i", "-", "-vf", filters,
-                       "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-g", str(int(fps)), "-pix_fmt", "yuv420p", out], stdin=subprocess.PIPE)
-for i in range(frames):
+
+
+def camera_marks(start):
+    """Recording marks of an action camera: corners and a battery, a blinking light, REC and a running clock."""
+    u, tall, white = min(out_w, out_h) / 1080, out_h > out_w, (255, 255, 255, 215)
+    marks, light = np.zeros((out_h, out_w, 4), np.uint8), np.zeros((out_h, out_w, 4), np.uint8)
+    px = lambda v: max(1, round(v * u))
+    top, low, line = out_h * (0.09 if tall else 0.07), out_h * (0.86 if tall else 0.93), out_h * (0.106 if tall else 0.105)
+    for x, dx in ((out_w * 0.06, 1), (out_w * 0.94, -1)):
+        for y, dy in ((top, 1), (low, -1)):
+            x, y = int(x), int(y)
+            cv2.rectangle(marks, (x, y), (x + dx * px(64), y + dy * px(5)), white, -1)
+            cv2.rectangle(marks, (x, y), (x + dx * px(5), y + dy * px(64)), white, -1)
+    right, y = int(out_w * 0.9), int(line + 3 * u)
+    cv2.rectangle(marks, (right - px(62), y), (right, y + px(30)), (255, 255, 255, 255), px(4))
+    cv2.rectangle(marks, (right - px(54), y + px(8)), (right - px(24), y + px(22)), (255, 255, 255, 255), -1)
+    cv2.circle(light, (int(out_w * 0.1) + px(12), y + px(15)), px(12), (45, 45, 255, 255), -1, cv2.LINE_AA)
+    files = [f"{out}.marks.png", f"{out}.light.png"]
+    for file, img in zip(files, (marks, light)):
+        cv2.imencode(".png", img)[1].tofile(file)
+    font = r"fontfile='C\:/Windows/Fonts/segoeuib.ttf'" if sys.platform == "win32" else "font=Sans"
+    word = f"drawtext={font}:fontsize={px(36)}:fontcolor=white:shadowcolor=black@0.5:shadowx=2:shadowy=2:y={y + px(2)}"
+    now = f"(t+{start:.4f}+0.001)"
+    part = lambda value: rf"%{{eif\:trunc({value})\:d\:2}}"
+    clock = r"\:".join([part(f"{now}/60"), part(f"mod({now},60)"), part(f"mod({now},1)*{int(fps)}")])
+    return files, f"[0:v]{filters}[v];[v][1:v]overlay[m];[m][2:v]overlay=enable='lt(mod(t,1),0.5)'[r];[r]{word}:x={int(out_w * 0.1) + px(38)}:text=REC,{word}:x={right - px(98)}-text_w:text='{clock}'[o]"
+
+
+# The colours are written, and labelled, the way every player expects them in a large picture.
+filters = f"scale={out_w}:{out_h}:flags=lanczos:out_color_matrix=bt709:out_range=tv" + (",noise=alls=3:allf=t" if look else "")
+extra, drawing = camera_marks(options["marks"]) if options.get("marks") is not None else ([], f"[0:v]{filters}[o]")
+size_limit = ["-crf", "18", "-maxrate", "14M", "-bufsize", "14M"] if options.get("master") else ["-crf", "17"]
+ff = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}", "-r", str(fps), "-i", "-", *[a for f in extra for a in ("-i", f)],
+                       "-filter_complex", drawing, "-map", "[o]", "-c:v", "libx264", "-preset", "veryfast", "-threads", "4", *size_limit, "-g", str(int(fps)), "-pix_fmt", "yuv420p",
+                       "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", out], stdin=subprocess.PIPE)
+# Single numbers are plain Python floats here. One NumPy number would turn every array into 64 bits and halve the speed.
+def picture_at(i):
     p, t = i / (frames - 1), i / fps
     ease = p * p * (3 - 2 * p)
     zoom = (z0 + (z1 - z0) * ease) * (1 + 0.05 * ease * depth)
     side, up, punch, slip = x0 + (x1 - x0) * ease, y0 + (y1 - y0) * ease, 0.0, 0.0
     if enter == "hit":  # the event lands like a blow
-        punch = np.exp(-6 * t)
+        punch = float(np.exp(-6 * t))
         zoom = zoom * (1 + 0.12 * punch)
     # A cut in the middle of a movement joins two shots: one leaves fast, the next arrives fast and settles.
     elif enter:
@@ -274,16 +311,16 @@ for i in range(frames):
     if leave:
         slip -= leave * max(0, 1 - (seconds - t - 1 / fps) / 0.3) ** 4
     # Near things bend only a little, or they would stretch. The whole picture slides for the rest of the way.
-    bend_x, bend_y = np.clip(side, -0.7, 0.7), np.clip(up, -0.7, 0.7)
+    bend_x, bend_y = min(0.7, max(-0.7, side)), min(0.7, max(-0.7, up))
     mx = (gx - cx) / zoom + cx + reach * (depth * bend_x + 1.3 * (side - bend_x)) - slip * w
-    my = (gy - cy) / zoom + cy + reach * (depth * (0.25 * np.sin(np.pi * p) + bend_y) + 1.3 * (up - bend_y))
+    my = (gy - cy) / zoom + cy + reach * (depth * (float(0.25 * np.sin(np.pi * p)) + bend_y) + 1.3 * (up - bend_y))
     jolt_x = jolt_y = 0.0
     if effects & {"shake", "ride", "lead", "dust", "rocks"}:  # a hand-held or helmet camera
         shake = (0.011 if "dust" in effects else 0.0045) * min(w, h) * (1 + 2.5 * punch)
         jolt_x, jolt_y = shake * sway(t, 0), shake * sway(t, 3)
     shot = world(mx + jolt_x, my + jolt_y, t)
     if subject is not None:  # the rider leans and trembles a little, apart from the road
-        lean, buzz = 0.011 * np.sin(2 * np.pi * 0.42 * t + 1), 1.3 * size * np.sin(2 * np.pi * 8.3 * t) * (0.6 + 0.4 * np.sin(5 * t))
+        lean, buzz = float(0.011 * np.sin(2 * np.pi * 0.42 * t + 1)), float(1.3 * size * np.sin(2 * np.pi * 8.3 * t) * (0.6 + 0.4 * np.sin(5 * t)))
         zoomed = float(z0 + (z1 - z0) * ease) * (1 + 0.12 * punch)
         ux = (gx - cx) / zoomed + cx + jolt_x * 0.5 - slip * w
         uy = (gy - cy) / zoomed + cy + jolt_y * 0.5 + buzz
@@ -297,6 +334,20 @@ for i in range(frames):
         shot = cv2.blur(shot, (int(speed) | 1, 1))
     if edges is not None:
         shot = cv2.multiply(shot, edges, scale=1 / 255)
-    ff.stdin.write(shot.tobytes())
+    return shot.tobytes()
+
+
+# Four pictures are worked out side by side and written in order. A short queue keeps the memory small.
+with ThreadPoolExecutor(4) as pool:
+    queue = deque()
+    for i in range(frames):
+        queue.append(pool.submit(picture_at, i))
+        if len(queue) > 5:
+            ff.stdin.write(queue.popleft().result())
+    while queue:
+        ff.stdin.write(queue.popleft().result())
 ff.stdin.close()
-sys.exit(ff.wait())
+code = ff.wait()
+for file in extra:
+    pathlib.Path(file).unlink(missing_ok=True)
+sys.exit(code)

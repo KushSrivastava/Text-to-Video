@@ -33,4 +33,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.project }}
-          path: projects/${{ inputs.project }}/renders/*.mp4
+          path: 00Videos/*.mp4

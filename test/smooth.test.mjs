@@ -10,12 +10,12 @@ import { alive, explain, readJson, saveJson, turn, until } from "../src/jobs.mjs
 import { joinable, keepFilm, stills } from "../src/join.mjs";
 import { wavSeconds } from "../src/media.mjs";
 import { openProject, projectDir, ROOT } from "../src/paths.mjs";
-import { cancelRender, renderStatus, startRender } from "../src/render.mjs";
+import { cancelRender, outputFile, renderStatus, startRender } from "../src/render.mjs";
 import { videoSchema } from "../src/schema.mjs";
 import { clean, isFree, toEnglish, write, writers } from "../src/writer.mjs";
 
 const name = "test-smooth", dir = projectDir(name), lock = join(dir, "turn.json");
-after(() => rmSync(dir, { recursive: true, force: true }));
+after(() => { rmSync(dir, { recursive: true, force: true }); rmSync(outputFile(dir, "draft"), { force: true }); });
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const ff = (...args) => execFileSync("ffmpeg", ["-y", "-v", "error", ...args]);
 
@@ -95,6 +95,8 @@ test("a film of moving pictures is joined, keeps its length and is not made twic
   const first = renderStatus(name);
   assert.equal(first.status, "done");
   assert.ok(!first.reused);
+  assert.equal(first.file, join(ROOT, "00Videos", `${name}-draft.mp4`));
+  assert.ok(!existsSync(join(dir, "renders", "draft.mp4"))); // moved, not copied
   const [frames, seconds] = execFileSync("ffprobe", ["-v", "error", "-count_packets", "-select_streams", "v", "-show_entries", "stream=nb_read_packets,duration", "-of", "csv=p=0:s=,", first.file]).toString().trim().split(",").reverse().map(Number);
   assert.deepEqual([frames, Math.round(seconds * 10) / 10], [72, 3]);
   const made = statSync(first.file).mtimeMs;

@@ -5,6 +5,7 @@ tools/
 .env
 .hyperframes/
 renders/
+00Videos/
 narration-jobs.json
 projects/*/index.html
 projects/*/assets/gsap.min.js

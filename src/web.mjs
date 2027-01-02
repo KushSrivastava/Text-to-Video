@@ -8,7 +8,7 @@ import { explain } from "./jobs.mjs";
 import { PEOPLE, savedCast } from "./library.mjs";
 import { channels, isScene, makeFilm, newName, outline, saveChannel, STYLES, understand } from "./make.mjs";
 import { asset, projectDir, ROOT } from "./paths.mjs";
-import { cancelRender, renderStatus } from "./render.mjs";
+import { cancelRender, outputFile, renderStatus } from "./render.mjs";
 import { MOODS, THEMES } from "./schema.mjs";
 import { write, writers } from "./writer.mjs";
 
@@ -35,9 +35,12 @@ async function body(req) {
   return JSON.parse(Buffer.concat(parts).toString("utf8"));
 }
 
+// The best finished film of a project.
+const filmFile = (name) => ["delivery", "looks", "draft"].map((q) => outputFile(join(projects, name), q)).find(existsSync);
+
 function films() {
   if (!existsSync(projects)) return [];
-  return readdirSync(projects).flatMap((name) => ["delivery", "looks", "draft"].map((q) => join(projects, name, "renders", `${q}.mp4`)).filter(existsSync).slice(0, 1).map((file) => {
+  return readdirSync(projects).flatMap((name) => [filmFile(name)].filter(Boolean).map((file) => {
     let title = name;
     try { title = JSON.parse(readFileSync(join(projects, name, "video.json"), "utf8")).title; } catch { /* keep the folder name */ }
     const s = statSync(file);
@@ -89,7 +92,7 @@ function sendExtra(res, name, file, type) {
 function sendFilm(req, res, name) {
   const film = films().find((f) => f.name === name);
   if (!film) { res.writeHead(404); return res.end(); }
-  const file = ["delivery", "looks", "draft"].map((q) => join(projects, name, "renders", `${q}.mp4`)).find(existsSync), size = statSync(file).size;
+  const file = filmFile(name), size = statSync(file).size;
   const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");
   let from = 0, to = size - 1;
   if (m && (m[1] || m[2])) { from = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2])); if (m[1] && m[2]) to = Math.min(to, Number(m[2])); }

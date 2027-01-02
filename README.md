@@ -12,7 +12,7 @@ Text and pictures in, animated MP4 out. Everything runs on your own computer: no
 2. Double-click `Start studio.bat`. The studio opens in your browser.
 3. Paste your text, drop your pictures and choose **Make video**.
 
-You get the MP4, a subtitle file and a thumbnail. Finished films stay in `projects/<name>/renders/`.
+You get the MP4, a subtitle file and a thumbnail. Finished films are in `00Videos/`, named `<name>-delivery.mp4` or `<name>-draft.mp4`. Git ignores that folder. The subtitle file and thumbnail are in `projects/<name>/renders/`.
 
 ## What it can do
 

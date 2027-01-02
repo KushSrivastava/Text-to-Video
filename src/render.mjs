@@ -3,11 +3,11 @@ import { createHash } from "node:crypto";
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { freemem } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { alive, move, readJson, saveJson, turn } from "./jobs.mjs";
 import { filmOf, joinArgs, shotList } from "./join.mjs";
-import { projectDir } from "./paths.mjs";
+import { projectDir, ROOT } from "./paths.mjs";
 
 const bin = join(dirname(createRequire(import.meta.url).resolve("hyperframes/package.json")), "bin", "hyperframes.mjs");
 
@@ -16,7 +16,15 @@ export function hyperframes(args, cwd) {
     (err, stdout, stderr) => done({ ok: !err, out: `${stdout}${err ? stderr : ""}` })));
 }
 
-export const outputFile = (dir, quality) => join(dir, "renders", `${quality}.mp4`);
+// The finished films of all projects lie together in one folder, which git ignores.
+export const outputFile = (dir, quality) => join(ROOT, "00Videos", `${basename(dir)}-${quality}.mp4`);
+// A film is made inside its project and moved when it is finished, because the renderer works in a folder beside its output.
+const workFile = (dir, quality) => join(dir, "renders", `${quality}.mp4`);
+function deliver(dir, quality) {
+  const out = outputFile(dir, quality);
+  mkdirSync(dirname(out), { recursive: true });
+  try { move(workFile(dir, quality), out); } catch (e) { throw new Error(`The finished film could not be moved to ${out}. If it is open in a player, close it and render again. (${e.code})`); }
+}
 const stateFile = (dir) => join(dir, "renders", "state.json"), stopFile = (dir) => join(dir, "renders", "stop");
 
 // Everything the film is made of. The same mark twice means the finished file can be used again.
@@ -35,11 +43,11 @@ function fingerprint(dir, quality) {
 
 // Starts a render and returns at once, so the agent never sits on a long tool call.
 export function startRender(name, quality, wait = {}) {
-  const dir = projectDir(name), out = outputFile(dir, quality), log = join(dir, "renders", "render.log"), stop = stopFile(dir);
+  const dir = projectDir(name), out = workFile(dir, quality), log = join(dir, "renders", "render.log"), stop = stopFile(dir);
   mkdirSync(join(dir, "renders"), { recursive: true });
   const made = readJson(stateFile(dir))?.made ?? {}, print = fingerprint(dir, quality), startedAt = Date.now();
   const save = (s) => saveJson(stateFile(dir), { quality, startedAt, owner: process.pid, made, ...s });
-  if (made[quality]?.print === print && existsSync(out)) {
+  if (made[quality]?.print === print && existsSync(outputFile(dir, quality))) {
     save({ status: "done", seconds: 0, reused: true, notes: made[quality].notes });
     return Promise.resolve(0);
   }
@@ -70,6 +78,7 @@ export function startRender(name, quality, wait = {}) {
     if (stopped()) throw new Error("Stopped.");
     if (code !== 0) { save({ status: "failed" }); return code; }
     const notes = await extras(dir, quality).catch((e) => { appendFileSync(log, `\nSound level, subtitles or thumbnail failed: ${e.message}\n`); return ["The sound level, subtitles or thumbnail could not be finished."]; });
+    deliver(dir, quality);
     save({ status: "done", seconds: Math.round((Date.now() - startedAt) / 1000), notes, made: { ...made, [quality]: { print, notes } } });
     return 0;
   }, { ...wait, stopped }).catch((e) => {
@@ -113,14 +122,14 @@ async function inspect(file, seconds) {
 
 // A subtitle file and a thumbnail, ready to upload with the video.
 async function extras(dir, quality) {
-  await loudness(outputFile(dir, quality));
-  const file = join(dir, "subtitles.json");
+  const film = workFile(dir, quality), file = join(dir, "subtitles.json");
+  await loudness(film);
   if (!existsSync(file)) return;
   const { subtitles, cover, seconds } = JSON.parse(readFileSync(file, "utf8"));
   const clock = (s) => new Date(Math.round(s * 1000)).toISOString().slice(11, 23).replace(".", ",");
   writeFileSync(join(dir, "renders", "subtitles.srt"), subtitles.map((c, i) => `${i + 1}\n${clock(c.start)} --> ${clock(c.end)}\n${c.text}\n`).join("\n"));
-  await promisify(execFile)("ffmpeg", ["-y", "-v", "error", "-ss", String(cover), "-i", outputFile(dir, quality), "-frames:v", "1", "-q:v", "2", "-update", "1", join(dir, "renders", "thumbnail.jpg")]);
-  return inspect(outputFile(dir, quality), seconds);
+  await promisify(execFile)("ffmpeg", ["-y", "-v", "error", "-ss", String(cover), "-i", film, "-frames:v", "1", "-q:v", "2", "-update", "1", join(dir, "renders", "thumbnail.jpg")]);
+  return inspect(film, seconds);
 }
 
 // The renderer writes one progress record per step. The last one is the current state.
